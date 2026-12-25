@@ -951,6 +951,7 @@ void* BuildGetUserInfoListPayloadA(ContextObject& ctx, const shadnet::GetUserInf
 }
 
 void* BuildGetRoomDataInternalPayload(ContextObject& ctx, OrbisNpMatching2RoomId room_id) {
+    std::scoped_lock rooms{RoomsMutex()};
     const auto rc_it = ctx.room_cache.find(room_id);
     if (rc_it == ctx.room_cache.end()) {
         return nullptr;
@@ -1103,6 +1104,11 @@ void* BuildRoomMessagePayload(CallbackPayload& p, bool a_variant, OrbisNpMatchin
     return p.room_message_callback_data;
 }
 
+std::recursive_mutex& RoomsMutex() {
+    static std::recursive_mutex mutex;
+    return mutex;
+}
+
 ContextManager& ContextManager::Instance() {
     static ContextManager instance;
     return instance;
@@ -1121,6 +1127,7 @@ s32 ContextManager::CreateContext(const OrbisNpId* owner_np_id, OrbisNpServiceLa
         return ORBIS_NP_MATCHING2_ERROR_INVALID_ARGUMENT;
     }
 
+    std::scoped_lock rooms{RoomsMutex()};
     std::lock_guard lock(m_mutex);
 
     OrbisNpMatching2ContextId id = 0;
@@ -1167,6 +1174,7 @@ ContextObject* ContextManager::Get(OrbisNpMatching2ContextId ctx_id) {
 }
 
 bool ContextManager::Destroy(OrbisNpMatching2ContextId ctx_id) {
+    std::scoped_lock rooms{RoomsMutex()};
     std::lock_guard lock(m_mutex);
     ContextObject* ctx = GetLocked(ctx_id);
     if (!ctx) {
@@ -1184,6 +1192,7 @@ bool ContextManager::Destroy(OrbisNpMatching2ContextId ctx_id) {
 }
 
 void ContextManager::CompleteStop(OrbisNpMatching2ContextId ctx_id) {
+    std::scoped_lock rooms{RoomsMutex()};
     std::lock_guard lock(m_mutex);
     ContextObject* ctx = GetLocked(ctx_id);
     if (!ctx) {
@@ -1242,6 +1251,7 @@ void ContextManager::ApplyContextCallback(OrbisNpMatching2ContextCallback callba
 }
 
 void ContextManager::Reset() {
+    std::scoped_lock rooms{RoomsMutex()};
     std::lock_guard lock(m_mutex);
     for (auto& ctx : m_contexts) {
         ctx.Reset();

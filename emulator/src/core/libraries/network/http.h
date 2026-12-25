@@ -6,6 +6,7 @@
 #include <mutex>
 #include <string>
 #include "common/types.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/ssl.h"
 
 namespace Core::Loader {
@@ -125,26 +126,24 @@ struct OrbisHttpNBEvent {
 };
 
 // Callbacks
-using OrbisHttpAuthInfoCallback = int(PS4_SYSV_ABI*)(int request, int authType, const char* realm,
-                                                     char* username, char* password,
-                                                     int isNeedEntity, u8** entityBody,
-                                                     u64* entitySize, int* isSave, void* userArg);
+using OrbisHttpAuthInfoCallback = Core::GuestFn<int(
+    int request, int authType, const char* realm, char* username, char* password, int isNeedEntity,
+    u8** entityBody, u64* entitySize, int* isSave, void* userArg)>;
 
-using OrbisHttpRedirectCallback = int(PS4_SYSV_ABI*)(int request, s32 statusCode, s32* method,
-                                                     const char* location, void* userArg);
+using OrbisHttpRedirectCallback = Core::GuestFn<int(int request, s32 statusCode, s32* method,
+                                                    const char* location, void* userArg)>;
 
-using OrbisHttpRequestStatusCallback = void(PS4_SYSV_ABI*)(int request, int requestStatus,
-                                                           void* userArg);
+using OrbisHttpRequestStatusCallback =
+    Core::GuestFn<void(int request, int requestStatus, void* userArg)>;
 
-using OrbisHttpCookieRecvCallback = int(PS4_SYSV_ABI*)(int request, const char* url,
-                                                       const char* cookieHeader, u64 headerLen,
-                                                       void* userArg);
+using OrbisHttpCookieRecvCallback = Core::GuestFn<int(
+    int request, const char* url, const char* cookieHeader, u64 headerLen, void* userArg)>;
 
-using OrbisHttpCookieSendCallback = int(PS4_SYSV_ABI*)(int request, const char* url,
-                                                       const char* cookieHeader, void* userArg);
+using OrbisHttpCookieSendCallback =
+    Core::GuestFn<int(int request, const char* url, const char* cookieHeader, void* userArg)>;
 
-using OrbisHttpsCallback = int(PS4_SYSV_ABI*)(int libsslCtxId, u32 verifyErr, void* const sslCert[],
-                                              int certNum, void* userArg);
+using OrbisHttpsCallback = Core::GuestFn<int(int libsslCtxId, u32 verifyErr, void* const sslCert[],
+                                             int certNum, void* userArg)>;
 
 using OrbisHttpsCaList = Libraries::Ssl::OrbisSslCaList;
 

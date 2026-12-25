@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 #include "common/types.h"
+#include "core/guest_call.h"
 #include "core/libraries/np/np_common.h"
 #include "core/libraries/np/np_types.h"
 #include "core/libraries/system/userservice.h"
@@ -111,21 +112,21 @@ struct OrbisNpWebApiIntCreateRequestExtraArgs {
     void* unk_2;
 };
 
-using OrbisNpWebApiPushEventCallback = PS4_SYSV_ABI void (*)(); // dummy
+using OrbisNpWebApiPushEventCallback = Core::GuestFn<void()>; // dummy
 
-using OrbisNpWebApiExtdPushEventCallback = PS4_SYSV_ABI void (*)(); // dummy
-using OrbisNpWebApiExtdPushEventCallbackA = PS4_SYSV_ABI void (*)(
+using OrbisNpWebApiExtdPushEventCallback = Core::GuestFn<void()>; // dummy
+using OrbisNpWebApiExtdPushEventCallbackA = Core::GuestFn<void(
     s32 userCtxId, s32 callbackId, const char* pNpServiceName, OrbisNpServiceLabel npServiceLabel,
     const OrbisNpPeerAddressA* pTo, const OrbisNpOnlineId* pToOnlineId,
     const OrbisNpPeerAddressA* pFrom, const OrbisNpOnlineId* pFromOnlineId,
     const OrbisNpWebApiPushEventDataType* pDataType, const char* pData, u64 dataLen,
-    const OrbisNpWebApiExtdPushEventExtdData* pExtdData, u64 extdDataNum, void* pUserArg);
+    const OrbisNpWebApiExtdPushEventExtdData* pExtdData, u64 extdDataNum, void* pUserArg)>;
 
-using OrbisNpWebApiServicePushEventCallback = PS4_SYSV_ABI void (*)();          // dummy
-using OrbisNpWebApiInternalServicePushEventCallback = PS4_SYSV_ABI void (*)();  // dummy
-using OrbisNpWebApiInternalServicePushEventCallbackA = PS4_SYSV_ABI void (*)(); // dummy
+using OrbisNpWebApiServicePushEventCallback = Core::GuestFn<void()>;          // dummy
+using OrbisNpWebApiInternalServicePushEventCallback = Core::GuestFn<void()>;  // dummy
+using OrbisNpWebApiInternalServicePushEventCallbackA = Core::GuestFn<void()>; // dummy
 
-using OrbisNpWebApiNotificationCallback = PS4_SYSV_ABI void (*)(); // dummy
+using OrbisNpWebApiNotificationCallback = Core::GuestFn<void()>; // dummy
 
 // --- Push-event delivery (emulator-internal) ---------------------------------
 // A producer (NpHandler / shadNet notification ingress) calls EnqueuePushEvent from

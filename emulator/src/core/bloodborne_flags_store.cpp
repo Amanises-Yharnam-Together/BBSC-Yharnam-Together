@@ -58,6 +58,7 @@
 #include "core/debugger.h"
 #include "core/emulator_settings.h"
 #include "core/file_format/psf.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/sockets.h"
 #include "core/libraries/np/np_handler.h"
 #include "core/libraries/np/np_matching2/np_matching2_signaling.h"
@@ -165,8 +166,8 @@ std::optional<u32> EventFlagBits(s32 flag, u32 bits) {
     if (!HasVtable(manager, EventFlagManVtable, "EventFlagOn")) {
         return std::nullopt;
     }
-    using ReadBits = u32 PS4_SYSV_ABI (*)(u64 manager, s32 flag, u32 bits);
-    return reinterpret_cast<ReadBits>(image_base + ReadEventFlagBitsOffset)(manager, flag, bits);
+    using ReadBits = GuestFn<u32(u64 manager, s32 flag, u32 bits)>;
+    return GuestCast<ReadBits>(image_base + ReadEventFlagBitsOffset)(manager, flag, bits);
 }
 
 // The ritual altars' objects ([[0x0553E9E8]+8], one per altar, 7), each with its dungeon's
@@ -203,8 +204,8 @@ void ReloadRitualAltar(s32 altar) {
         return;
     }
     WriteValue(state, 0x25C, s32{0});
-    using Reload = bool PS4_SYSV_ABI (*)(u64 state);
-    const bool asked = reinterpret_cast<Reload>(image_base + ReloadRitualAltarOffset)(state);
+    using Reload = GuestFn<bool(u64 state)>;
+    const bool asked = GuestCast<Reload>(image_base + ReloadRitualAltarOffset)(state);
     LOG_INFO(Debug, "Bloodborne party: ritual altar {} loaded the team's record ({}, status {})",
              altar, asked ? "done" : "busy", ReadValue<s32>(state, 0x25C));
 }
@@ -253,8 +254,8 @@ void EmptyRitualAltar(s32 altar) {
                     altar);
         return;
     }
-    using Remove = bool PS4_SYSV_ABI (*)(u64 state);
-    const bool asked = reinterpret_cast<Remove>(image_base + RemoveRitualAltarOffset)(state);
+    using Remove = GuestFn<bool(u64 state)>;
+    const bool asked = GuestCast<Remove>(image_base + RemoveRitualAltarOffset)(state);
     LOG_INFO(Debug, "Bloodborne party: ritual altar {} emptied ({}, status {} now {})", altar,
              asked ? "done" : "busy", status, ReadValue<s32>(state, 0x25C));
 }
@@ -307,11 +308,11 @@ std::optional<AltarRecord> ReadAltarFlags(s32 base) {
 }
 
 void WriteAltarFlags(s32 base, const AltarRecord& record) {
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     altar_written_ms.store(SteadyMilliseconds());
     for (size_t byte = 0; byte < record.size(); ++byte) {
         for (u32 bit = 0; bit < 8; ++bit) {
-            reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(
+            GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(
                 0, base + static_cast<s32>(byte * 8 + bit), (record[byte] & (0x80 >> bit)) != 0);
         }
     }
@@ -393,7 +394,7 @@ AltarRemovals altar_removals;
 // log would set them again in the next dungeon on that altar.
 constexpr s32 ChaliceDungeonFlags = 10'000;
 size_t ClearAltarDungeon(s32 altar) {
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     size_t cleared = 0;
     std::vector<s32> shared;
     for (const s32 view : {12900000, 52900000}) {
@@ -406,8 +407,7 @@ size_t ClearAltarDungeon(s32 altar) {
             for (u32 bit = 0; bit < 8; ++bit) {
                 if ((*bits & (0x80u >> bit)) != 0) {
                     const s32 flag = base + byte * 8 + static_cast<s32>(bit);
-                    reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag,
-                                                                                         false);
+                    GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, false);
                     ++cleared;
                     if (SharesClearsWithParty(flag)) {
                         shared.push_back(flag);
@@ -487,8 +487,8 @@ void PS4_SYSV_ABI PickChaliceAltarAtLoad(u64, GuestRegisterSnapshot* registers) 
     if (!altar) {
         return;
     }
-    using ReadBits = u32 PS4_SYSV_ABI (*)(u64 manager, s32 flag, u32 bits);
-    const auto read = reinterpret_cast<ReadBits>(image_base + ReadEventFlagBitsOffset);
+    using ReadBits = GuestFn<u32(u64 manager, s32 flag, u32 bits)>;
+    const auto read = GuestCast<ReadBits>(image_base + ReadEventFlagBitsOffset);
     std::array<u8, 4> head{};
     for (size_t byte = 0; byte < head.size(); ++byte) {
         head[byte] = static_cast<u8>(
@@ -735,11 +735,11 @@ namespace {
 // Sets the guest's remembered pickups that are not set yet; returns how many it set.
 size_t SetGuestPickedFlags() {
     std::scoped_lock lock{guest_picked_mutex};
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     size_t set = 0;
     for (const s32 flag : GuestPickedFlags()) {
         if (!EventFlagOn(flag)) {
-            reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
+            GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
             set += EventFlagOn(flag) ? 1 : 0;
         }
     }
@@ -893,8 +893,8 @@ void ListLamps(std::span<const s32> lamps) {
     }
     std::string listed;
     for (const s32 lamp : lamps) {
-        using LampEntry = void PS4_SYSV_ABI (*)(s32 lamp, s32, s32, s32);
-        reinterpret_cast<LampEntry>(image_base + LampListEntryOffset)(lamp, 0, 0, 0);
+        using LampEntry = GuestFn<void(s32 lamp, s32, s32, s32)>;
+        GuestCast<LampEntry>(image_base + LampListEntryOffset)(lamp, 0, 0, 0);
         listed += fmt::format(" {}", lamp);
     }
     LOG_INFO(Debug, "Bloodborne party: lamps{} are lit for this player too", listed);
@@ -905,11 +905,11 @@ void ListLamps(std::span<const s32> lamps) {
 // world and the session's changes went in. Kaniel's playtest 2026-10-20: the Witch's Abode lamp
 // stayed unlit for the whole party. Raw, as ApplyHostMapState reads it: the map this load makes.
 void ClearLightRequestsThatLitNothing() {
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     const u32 map = GetCurrentPackedMap();
     std::string cleared;
     for (const s32 flag : LightRequestsToClear(map, EventFlagOn)) {
-        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, false);
+        GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, false);
         cleared += fmt::format(" {}", flag);
     }
     if (!cleared.empty()) {
@@ -925,8 +925,8 @@ void ClearStuckDollLevelUpFlag() {
     if (!ClearsDollLevelUpFlag(party_controller.has_value(), EventFlagOn(DollLevelUpFlag))) {
         return;
     }
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
-    reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, DollLevelUpFlag, false);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
+    GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, DollLevelUpFlag, false);
     LOG_INFO(Debug,
              "Bloodborne party: the Doll's level-up flag {} was on as map {:#x} loaded; "
              "cleared",
@@ -1127,7 +1127,7 @@ namespace Coop {
 size_t SetGuestWorldChanges(bool keep) {
     std::scoped_lock lock{guest_world_mutex};
     auto& world = GuestWorldChanges();
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     size_t set = 0;
     // A team guest's story steps the team's world has had time to carry are the team's: its world
     // went in first (ApplyTeamWorldOnLoad), these never go over it.
@@ -1163,8 +1163,7 @@ size_t SetGuestWorldChanges(bool keep) {
             it = keep ? std::next(it) : world.erase(it);
             continue;
         }
-        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, it->first,
-                                                                             it->second);
+        GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, it->first, it->second);
         if (EventFlagOn(it->first) == it->second) {
             ++set;
             it = keep ? std::next(it) : world.erase(it);
@@ -1248,7 +1247,7 @@ void RecordWatchedWrite(u64 rip, u64 rsp) {
     size_t found = 0;
     const size_t slots = StackSlotsToScan(ReadableBytesAt(rsp, 256 * 8), 256);
     for (size_t slot = 0; slot < slots && found < write.callers.size(); ++slot) {
-        const u64 value = reinterpret_cast<const u64*>(rsp)[slot];
+        const u64 value = GuestReturnAddress(reinterpret_cast<const u64*>(rsp)[slot]);
         if (value > low && value < high) {
             write.callers[found++] = value;
         }
@@ -1408,11 +1407,11 @@ void PS4_SYSV_ABI KeepLampLitAfterRegistration(u64, GuestRegisterSnapshot* regis
     }
     const std::vector<s32> kept =
         LampFlagsKeptAtRegistration(party_controller.has_value(), noted.base, noted.on_before);
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     size_t set = 0;
     for (const s32 flag : kept) {
         if (!EventFlagOn(flag)) {
-            reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
+            GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
             ++set;
         }
     }
@@ -1495,7 +1494,7 @@ bool PS4_SYSV_ABI HoldGuestBossItem(u64, const GuestRegisterSnapshot* registers)
     if (giving_deferred_item_lot) {
         return false;
     }
-    const u64 caller = ReadValue<u64>(registers->rsp, 0);
+    const u64 caller = GuestReturnAddress(ReadValue<u64>(registers->rsp, 0));
     // Every award, who made it and its lot's flag (NPC gifts, 2026-10-13: common event 9100's
     // is eboot+0x17c180b).
     {
@@ -1504,8 +1503,9 @@ bool PS4_SYSV_ABI HoldGuestBossItem(u64, const GuestRegisterSnapshot* registers)
         LOG_INFO(Debug,
                  "Bloodborne party: item lot {} awarded from eboot+{:#x} (callers eboot+{:#x} "
                  "eboot+{:#x}), its flag {} {}",
-                 lot, caller - image_base, ReadValue<u64>(registers->rsp, 8) - image_base,
-                 ReadValue<u64>(registers->rsp, 16) - image_base, flag,
+                 lot, caller - image_base,
+                 GuestReturnAddress(ReadValue<u64>(registers->rsp, 8)) - image_base,
+                 GuestReturnAddress(ReadValue<u64>(registers->rsp, 16)) - image_base, flag,
                  flag > 0 && EventFlagOn(flag) ? "on" : "off");
     }
     if (!DefersItemLotAward(party_controller.has_value(), IsPartyGuestRole(),
@@ -1555,9 +1555,9 @@ void GiveDueNpcGifts(std::chrono::steady_clock::time_point now) {
             return true;
         });
     }
-    using AwardItemLot = void PS4_SYSV_ABI (*)(u64, s32, u32);
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
-    const auto set_flag = reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset);
+    using AwardItemLot = GuestFn<void(u64, s32, u32)>;
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
+    const auto set_flag = GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset);
     for (const auto& [gift, _] : due) {
         const u64 item_man = ReadValue<u64>(image_base + MapItemManPointerOffset, 0);
         if (!HasVtable(item_man, MapItemManVtable, "NPC gift item lot")) {
@@ -1575,7 +1575,7 @@ void GiveDueNpcGifts(std::chrono::steady_clock::time_point now) {
                      gift.lot, lot_flag);
         }
         giving_deferred_item_lot = true;
-        reinterpret_cast<AwardItemLot>(image_base + AwardItemLotOffset)(item_man, gift.lot, 0);
+        GuestCast<AwardItemLot>(image_base + AwardItemLotOffset)(item_man, gift.lot, 0);
         giving_deferred_item_lot = false;
         switch (gift.after) {
         case NpcGiftAfter::ClearTrigger:
@@ -1609,8 +1609,8 @@ void GiveNpcDeathDrops(bool in_session, u32 map) {
         return;
     }
     checked_ms = now_ms;
-    using AwardItemLot = void PS4_SYSV_ABI (*)(u64, s32, u32);
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using AwardItemLot = GuestFn<void(u64, s32, u32)>;
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     for (const NpcDeathDrop& drop : NpcDeathDrops) {
         if (drop.map != map) {
             continue; // before reading anything
@@ -1632,11 +1632,10 @@ void GiveNpcDeathDrops(bool in_session, u32 map) {
         // The lot gives nothing while its flag is on: the host's (6671, the host holds the badge)
         // is not this guest's.
         if (lot_flag_on && lot_flag_hosts) {
-            reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, lot_flag,
-                                                                                 false);
+            GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, lot_flag, false);
         }
         giving_deferred_item_lot = true;
-        reinterpret_cast<AwardItemLot>(image_base + AwardItemLotOffset)(item_man, drop.lot, 0);
+        GuestCast<AwardItemLot>(image_base + AwardItemLotOffset)(item_man, drop.lot, 0);
         giving_deferred_item_lot = false;
         LOG_INFO(Debug,
                  "Bloodborne party: NPC death flag {} on (map {:#x}); gave the guest its drop, "
@@ -1660,7 +1659,7 @@ void GiveDeferredBossItems() {
         });
     }
     GiveDueNpcGifts(std::chrono::steady_clock::now());
-    using AwardItemLot = void PS4_SYSV_ABI (*)(u64, s32, u32);
+    using AwardItemLot = GuestFn<void(u64, s32, u32)>;
     for (const s32 lot : due) {
         const u64 item_man = ReadValue<u64>(image_base + MapItemManPointerOffset, 0);
         if (!HasVtable(item_man, MapItemManVtable, "held boss item lot")) {
@@ -1668,7 +1667,7 @@ void GiveDeferredBossItems() {
             continue;
         }
         giving_deferred_item_lot = true;
-        reinterpret_cast<AwardItemLot>(image_base + AwardItemLotOffset)(item_man, lot, 0);
+        GuestCast<AwardItemLot>(image_base + AwardItemLotOffset)(item_man, lot, 0);
         giving_deferred_item_lot = false;
         LOG_INFO(Debug, "Bloodborne party: gave the guest's held boss item lot {}", lot);
     }
@@ -2113,7 +2112,7 @@ void SetPartyWorldChanges(bool sharing) {
         flags_to_set.insert(flags_to_set.begin(), pending.begin(), pending.end());
         return;
     }
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     size_t set = 0;
     TeamDungeonCheck team_dungeon;
     for (const auto& [flag, on] : pending) {
@@ -2125,7 +2124,7 @@ void SetPartyWorldChanges(bool sharing) {
             continue;
         }
         if (SharesClearsWithParty(flag) || EventFlagOn(flag) != on) {
-            reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
+            GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
             ++set;
         }
     }

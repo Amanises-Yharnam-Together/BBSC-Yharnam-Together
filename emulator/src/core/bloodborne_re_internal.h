@@ -669,7 +669,7 @@ void ForEachJoinTask(Visit&& visit) {
 // What the game does when a member joins (0x0178C20C): allocate 0x100 bytes from the allocator
 // at 0x05540438 (vtable +0x58), construct the task (0x01E4F9F0: task, member id, kind) and add it
 // to CSMultiPlayMan +0x08 (0x01E55A70). Member ids are 0x20 bytes: SprjSessionManager
-// (0x05540290) lists the session's at +0xF8..+0x100 and holds the local one at +0xD0; the game
+// (0x05540290) lists the session's at +0xF8..+0x100 and holds the host's at +0xD0; the game
 // compares them with 0x00CA1C70.
 constexpr u64 SessionManagerPointerOffset = 0x05540290;
 constexpr u64 MemberIdEqualOffset = 0x00CA1C70;
@@ -683,6 +683,8 @@ void RecreateRemotePlayers(std::span<const u64> only, bool build_missing);
 std::optional<u32> HostMapFromItsPost();
 std::vector<u64> OtherSessionMembers();
 
+// The session's host and its members (online id, address), for the log.
+std::string DescribeSessionMembers();
 // `fresh`: past a miss's wait (SessionNameCache::Lookup), for a re-create about to run.
 std::optional<std::string> SessionMemberBoardName(u64 member,
                                                   const std::vector<std::string>& online_ids,
@@ -971,6 +973,10 @@ bool JoinTeamSession(std::span<const u8> join, u32 kind, u32 sign);
 // joins the team's session (`ready`: the controller's go, where it would ring the bell).
 // False when not in team mode (the bell and signs then).
 bool TickTeamJoin(bool ready);
+// The network script asks for a joining guest's map reload (see HeldSummonReload), and the tick
+// that makes the one the game dropped.
+void NoteSummonReloadStart();
+void TickHeldSummonReload();
 // The placement a guest's join keeps (its own spot), as a claim's header hands it.
 void ReceiveSeamlessPlacement(const SummonPlacementDescriptor& placement);
 // At the game's start: signs in to the server's lobby once the game has its online id.

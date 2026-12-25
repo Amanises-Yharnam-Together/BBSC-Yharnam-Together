@@ -254,7 +254,11 @@ void PreciseSleepUntil(std::chrono::steady_clock::time_point deadline) {
 #endif
     }
     while (steady_clock::now() < deadline) {
+#if defined(__aarch64__)
+        __builtin_arm_yield();
+#else
         __builtin_ia32_pause();
+#endif
     }
 }
 

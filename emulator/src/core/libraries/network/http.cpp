@@ -2015,7 +2015,7 @@ int PS4_SYSV_ABI sceHttpSetAuthEnabled(int id, int isEnable) {
 int PS4_SYSV_ABI sceHttpSetAuthInfoCallback(int id, OrbisHttpAuthInfoCallback cbfunc,
                                             void* userArg) {
     LOG_ERROR(Lib_Http, "(STUBBED) called id={}, cbfunc={}, userArg={}", id,
-              fmt::ptr(reinterpret_cast<void*>(cbfunc)), fmt::ptr(userArg));
+              fmt::ptr(Core::GuestPointer(cbfunc)), fmt::ptr(userArg));
     return ORBIS_OK;
 }
 
@@ -2047,14 +2047,14 @@ int PS4_SYSV_ABI sceHttpSetCookieMaxSize(int libhttpCtxId, u32 size) {
 int PS4_SYSV_ABI sceHttpSetCookieRecvCallback(int id, OrbisHttpCookieRecvCallback cbfunc,
                                               void* userArg) {
     LOG_ERROR(Lib_Http, "(STUBBED) called id={}, cbfunc={}, userArg={}", id,
-              fmt::ptr(reinterpret_cast<void*>(cbfunc)), fmt::ptr(userArg));
+              fmt::ptr(Core::GuestPointer(cbfunc)), fmt::ptr(userArg));
     return ORBIS_OK;
 }
 
 int PS4_SYSV_ABI sceHttpSetCookieSendCallback(int id, OrbisHttpCookieSendCallback cbfunc,
                                               void* userArg) {
     LOG_ERROR(Lib_Http, "(STUBBED) called id={}, cbfunc={}, userArg={}", id,
-              fmt::ptr(reinterpret_cast<void*>(cbfunc)), fmt::ptr(userArg));
+              fmt::ptr(Core::GuestPointer(cbfunc)), fmt::ptr(userArg));
     return ORBIS_OK;
 }
 
@@ -2091,14 +2091,14 @@ int PS4_SYSV_ABI sceHttpSetPriorityOption() {
 int PS4_SYSV_ABI sceHttpSetRedirectCallback(int id, OrbisHttpRedirectCallback cbfunc,
                                             void* userArg) {
     LOG_ERROR(Lib_Http, "(STUBBED) called id={}, cbfunc={}, userArg={}", id,
-              fmt::ptr(reinterpret_cast<void*>(cbfunc)), fmt::ptr(userArg));
+              fmt::ptr(Core::GuestPointer(cbfunc)), fmt::ptr(userArg));
     return ORBIS_OK;
 }
 
 int PS4_SYSV_ABI sceHttpSetRequestStatusCallback(int id, OrbisHttpRequestStatusCallback cbfunc,
                                                  void* userArg) {
     LOG_ERROR(Lib_Http, "(STUBBED) called id={}, cbfunc={}, userArg={}", id,
-              fmt::ptr(reinterpret_cast<void*>(cbfunc)), fmt::ptr(userArg));
+              fmt::ptr(Core::GuestPointer(cbfunc)), fmt::ptr(userArg));
     return ORBIS_OK;
 }
 
@@ -2186,7 +2186,7 @@ int PS4_SYSV_ABI sceHttpsSetMinSslVersion(int id, int version) {
 
 int PS4_SYSV_ABI sceHttpsSetSslCallback(int id, OrbisHttpsCallback cbfunc, void* userArg) {
     LOG_ERROR(Lib_Http, "(STUBBED) called id={}, cbfunc={}, userArg={}", id,
-              fmt::ptr(reinterpret_cast<void*>(cbfunc)), fmt::ptr(userArg));
+              fmt::ptr(Core::GuestPointer(cbfunc)), fmt::ptr(userArg));
     return ORBIS_OK;
 }
 

@@ -18,6 +18,7 @@
 #include "core/bloodborne_host_rules.h"
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_re_sites.h"
+#include "core/guest_call.h"
 #include "core/memory.h"
 
 namespace Core::Bloodborne {
@@ -132,7 +133,7 @@ void ApplyRotEffects(u64 player, const Rot& now) {
             continue;
         }
         if (HasVirtual(player, CharacterAddSpEffectSlot, AddSpEffectOffset, "rot AddSpEffect")) {
-            reinterpret_cast<AddSpEffectFn>(image_base + AddSpEffectOffset)(
+            GuestCast<AddSpEffectFn>(image_base + AddSpEffectOffset)(
                 player, row.row, player, 0, 1, 0, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0);
         }
     }

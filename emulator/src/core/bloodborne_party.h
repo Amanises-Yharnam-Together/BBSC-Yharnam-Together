@@ -29,6 +29,7 @@
 #include "coop/world_log.h"
 #include "core/bloodborne_lamp_points.h"
 #include "core/bloodborne_patch_sites.h"
+#include "core/guest_call.h"
 
 namespace Core::Bloodborne {
 
@@ -59,10 +60,9 @@ constexpr s32 SmallResonantBellEffect = 9005;
 // 01.09's add-special-effect virtual (character vtable slot 0x3F0, 0x018C6DB0 for players).
 // Only the effect id, the source and the 1.0 scales are understood; the rest are passed exactly
 // as the game passes them.
-using AddSpEffectFn = void PS4_SYSV_ABI (*)(u64 character, s32 effect_id, u64 source, s32 arg3,
-                                            s32 arg4, s32 arg5, float scale0, float scale1,
-                                            float scale2, float scale3, float scale4,
-                                            s32 stack_arg);
+using AddSpEffectFn = GuestFn<void(u64 character, s32 effect_id, u64 source, s32 arg3, s32 arg4,
+                                   s32 arg5, float scale0, float scale1, float scale2, float scale3,
+                                   float scale4, s32 stack_arg)>;
 
 // Starts the summon search without the bell item: adds the search effect to the player the same
 // way 01.09 adds 9005 itself (0x01C0D3B0). No use-item path, so no animation, item or Insight.
@@ -206,18 +206,18 @@ u64 DecodeNearCallTarget(u64 offset, std::span<const u8> bytes);
 // The event script bindings the revive uses (PS4 SysV; the unused first argument is the script
 // state the native code passes along).
 struct GhostDeathCalls {
-    bool PS4_SYSV_ABI (*is_white_ghost)() = nullptr;
-    bool PS4_SYSV_ABI (*set_event_flag)(u64 unused, s32 flag, bool on) = nullptr;
+    GuestFn<bool()> is_white_ghost = nullptr;
+    GuestFn<bool(u64 unused, s32 flag, bool on)> set_event_flag = nullptr;
     void (*clear_return_state)() = nullptr; // ours: [SprjEventMan+0x10]+8, set by OnEvent_4000
-    bool PS4_SYSV_ABI (*request_full_recover)() = nullptr;
+    GuestFn<bool()> request_full_recover = nullptr;
     // ours: the death's respawn load's restock of vials and bullets (see LampRestCalls)
     void (*restock_from_storage)() = nullptr;
-    bool PS4_SYSV_ABI (*update_blood_mark)() = nullptr;
-    bool PS4_SYSV_ABI (*revive_player)() = nullptr;
-    void PS4_SYSV_ABI (*revive_local_character)() = nullptr;
+    GuestFn<bool()> update_blood_mark = nullptr;
+    GuestFn<bool()> revive_player = nullptr;
+    GuestFn<void()> revive_local_character = nullptr;
     void (*restore_alive_state)() = nullptr; // ours: see AliveStateSnapshot
-    void PS4_SYSV_ABI (*set_chr_type)(u64 unused, s32 entity, s32 type) = nullptr;
-    void PS4_SYSV_ABI (*chr_reset_animation)(u64 unused, s32 entity) = nullptr;
+    GuestFn<void(u64 unused, s32 entity, s32 type)> set_chr_type = nullptr;
+    GuestFn<void(u64 unused, s32 entity)> chr_reset_animation = nullptr;
     void (*warp_to_last_lamp)() = nullptr; // ours: GlobalState +0x1528, see the emulator
 };
 constexpr s32 DeathEventFlag = 4000;
@@ -338,11 +338,11 @@ void ReviveDeadPartyHost(const GhostDeathCalls& calls);
 // camera manager's snap byte is set, which the game sets as a map starts (0x01939C0E) and the
 // next camera update hands to each camera (0x01436964); last, the move sets it too.
 struct PlacementCalls {
-    void PS4_SYSV_ABI (*teleport)(u64 character, const float* position, const float* rotation,
-                                  s32 mode) = nullptr;
-    void PS4_SYSV_ABI (*snap_position)(u64 character, const float* position) = nullptr;
+    GuestFn<void(u64 character, const float* position, const float* rotation, s32 mode)> teleport =
+        nullptr;
+    GuestFn<void(u64 character, const float* position)> snap_position = nullptr;
     void (*set_rotation)(u64 character, const float* rotation) = nullptr; // ours: +0x1D0
-    void PS4_SYSV_ABI (*reset_follow)(u64 character, bool placed) = nullptr;
+    GuestFn<void(u64 character, bool placed)> reset_follow = nullptr;
     void (*snap_camera)() = nullptr; // ours: see CameraManagerPointerOffset
 };
 constexpr u64 SnapCharacterPositionOffset = 0x018C16A0;
@@ -881,6 +881,10 @@ private:
     std::vector<Entry> entries;
 };
 std::string OnlineIdOfBoardMember(std::string_view member); // "" if it is not one
+// The player (online id) that a session member other than the host stands for. A guest's own entry
+// stands for the host: its join task (kind 2) makes the host's character in that guest's game.
+std::string PlayerBehindMember(std::string_view member, std::string_view self,
+                               std::string_view host);
 // The one candidate found in `bytes` as a whole NUL-terminated name, or nothing.
 std::optional<std::string> FindOnlineIdIn(std::span<const u8> bytes,
                                           std::span<const std::string> candidates);

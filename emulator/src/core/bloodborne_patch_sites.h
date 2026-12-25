@@ -66,6 +66,7 @@ inline constexpr auto CoopFeatures = std::to_array<CoopFeature>({
     {"enemy owner", false},
     {"team lobby", false},
     {"team join", false},
+    {"summon reload retry", false},
     {"cutscene skip", false},
     {"no multiplayer banners", false},
     {"silent key items", false},
@@ -377,6 +378,9 @@ inline constexpr auto CoopSites = std::to_array<CoopSite>({
      "55 48 89 E5 41 57 41 56 41 55 41 54"},
     {"SummonedNotice", "team join", CoopSiteKind::Call, 0x01FF58B0,
      "55 48 89 E5 41 57 41 56 53 48 81 EC"},
+    // The network script's SummonReloadStart (HeldSummonReload in bloodborne_team.h).
+    {"summon reload start", "summon reload retry", CoopSiteKind::Hook, 0x01389440,
+     "55 48 89 E5 41 57 41 56"},
 
     {"leave limit", "host leaves", CoopSiteKind::Hook, 0x0138A4A0, "55 48 89 E5 53 50"},
 

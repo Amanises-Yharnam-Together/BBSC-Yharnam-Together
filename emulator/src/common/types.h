@@ -25,7 +25,13 @@ static_assert(sizeof(u128) == 16, "u128 must be 128 bits wide");
 using VAddr = uintptr_t;
 using PAddr = uintptr_t;
 
+#if defined(__x86_64__) || defined(_M_X64)
 #define PS4_SYSV_ABI __attribute__((sysv_abi))
+#else
+// Apple Silicon: the game's x86-64 code reaches host functions through the runtime's CPU layer,
+// which moves the arguments between the ABIs (calls the other way: core/guest_call.h).
+#define PS4_SYSV_ABI
+#endif
 
 // UDLs for memory size values
 constexpr unsigned long long operator""_KB(unsigned long long x) {

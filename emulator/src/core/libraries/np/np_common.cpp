@@ -440,7 +440,7 @@ s32 PS4_SYSV_ABI sceNpCalloutStartOnCtx(OrbisNpCalloutContext* callout_ctx,
     }
 
     entry->next = nullptr;
-    entry->handler = reinterpret_cast<OrbisNpCalloutHandler>(handler);
+    entry->handler = Core::GuestCast<OrbisNpCalloutHandler>(handler);
     entry->arg = arg;
     sceNpGetSystemClockUsec(&entry->deadline_usec);
     entry->deadline_usec += static_cast<s64>(static_cast<u32>(delay_usec));
@@ -481,7 +481,7 @@ s32 PS4_SYSV_ABI sceNpCalloutStartOnCtx64(OrbisNpCalloutContext* callout_ctx,
     }
 
     entry->next = nullptr;
-    entry->handler = reinterpret_cast<OrbisNpCalloutHandler>(handler);
+    entry->handler = Core::GuestCast<OrbisNpCalloutHandler>(handler);
     entry->arg = arg;
     sceNpGetSystemClockUsec(&entry->deadline_usec);
     entry->deadline_usec += delay_usec;

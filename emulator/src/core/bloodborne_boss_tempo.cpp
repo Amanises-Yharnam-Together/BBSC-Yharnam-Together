@@ -19,6 +19,7 @@
 #include "core/bloodborne_host_rules.h"
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_re_sites.h"
+#include "core/guest_call.h"
 #include "core/memory.h"
 
 namespace Core::Bloodborne {
@@ -134,7 +135,7 @@ std::optional<u8> TempoNpcType(u64 character) {
     if (npc_of < 0x10000) {
         return std::nullopt;
     }
-    const u64 holder = reinterpret_cast<u64 PS4_SYSV_ABI (*)(u64)>(npc_of)(character);
+    const u64 holder = GuestCast<u64(u64)>(npc_of)(character);
     const u64 npc = holder >= 0x10000 ? ReadValue<u64>(holder, 8) : 0;
     if (npc < 0x10000 || !HasMemoryAccess(npc, NpcTypeOffset + 1, MemoryProt::CpuRead)) {
         return std::nullopt;

@@ -395,7 +395,7 @@ static void DispatchThreadMain() {
                      SignalingEventName(dispatch.event_type), dispatch.delay_ms);
             LOG_DEBUG(Lib_NpSignaling,
                       "INVOKE signaling_cb={} ctxId={} connId={} event={}({}) errorCode={} arg={}",
-                      fmt::ptr(reinterpret_cast<void*>(dispatch.callback)), dispatch.ctx_id,
+                      fmt::ptr(Core::GuestPointer(dispatch.callback)), dispatch.ctx_id,
                       dispatch.conn_id, dispatch.event_type,
                       SignalingEventName(dispatch.event_type), dispatch.error_code,
                       fmt::ptr(dispatch.callback_arg));

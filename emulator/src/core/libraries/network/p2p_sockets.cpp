@@ -210,6 +210,21 @@ bool CreateReadinessPair(net_socket* read_socket, net_socket* signal_socket) {
     *signal_socket = signaler;
     return true;
 }
+#elif defined(__APPLE__)
+bool CreateReadinessPair(net_socket* read_socket, net_socket* signal_socket) {
+    int pair[2]{kInvalidSocket, kInvalidSocket};
+    if (::socketpair(AF_UNIX, SOCK_DGRAM, 0, pair) < 0) {
+        return false;
+    }
+    if (!SetSocketNonBlocking(pair[0]) || !SetSocketNonBlocking(pair[1])) {
+        CloseSocket(pair[0]);
+        CloseSocket(pair[1]);
+        return false;
+    }
+    *read_socket = pair[0];
+    *signal_socket = pair[1];
+    return true;
+}
 #endif
 
 class P2PTransport {
@@ -224,8 +239,8 @@ public:
     }
 
     bool Start() {
-#if !defined(__linux__) && !defined(_WIN32)
-        LOG_ERROR(Lib_Net, "P2P transport is currently supported on Linux and Windows");
+#if !defined(__linux__) && !defined(_WIN32) && !defined(__APPLE__)
+        LOG_ERROR(Lib_Net, "P2P transport is currently supported on Linux, Windows and macOS");
         return false;
 #else
         std::lock_guard lock(start_mutex);
@@ -245,6 +260,11 @@ public:
         int one = 1;
         (void)::setsockopt(host_socket, SOL_SOCKET, SO_REUSEADDR,
                            reinterpret_cast<const char*>(&one), sizeof(one));
+#ifdef __APPLE__
+        // macOS refuses a datagram larger than the send buffer, which starts at 9216 bytes.
+        int send_buffer = 1 << 18;
+        (void)::setsockopt(host_socket, SOL_SOCKET, SO_SNDBUF, &send_buffer, sizeof(send_buffer));
+#endif
         if (!SetSocketNonBlocking(host_socket)) {
             LOG_ERROR(Lib_Net, "P2P transport failed to make socket nonblocking error={}",
                       LastSocketError());
@@ -312,7 +332,7 @@ public:
     }
 
     void Stop() {
-#if defined(__linux__) || defined(_WIN32)
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
         std::lock_guard lock(start_mutex);
         if (!running.exchange(false, std::memory_order_acq_rel)) {
             return;
@@ -392,7 +412,7 @@ public:
 
     int SendFrame(u16 source_vport_nbo, u16 dest_vport_nbo, const void* data, u32 len,
                   u32 dest_addr_nbo, u16 dest_port_nbo) {
-#if !defined(__linux__) && !defined(_WIN32)
+#if !defined(__linux__) && !defined(_WIN32) && !defined(__APPLE__)
         return -1;
 #else
         if (!Start() || !IsValidSocket(host_socket) || (data == nullptr && len != 0) ||
@@ -431,7 +451,7 @@ public:
 
     // Sends a datagram as it is, after the test ping's delay when there is one.
     bool Transmit(const sockaddr_in& dest, std::vector<u8> datagram) {
-#if !defined(__linux__) && !defined(_WIN32)
+#if !defined(__linux__) && !defined(_WIN32) && !defined(__APPLE__)
         return false;
 #else
         if (LinkCut()) {
@@ -717,7 +737,7 @@ private:
     }
 
     void ReceiveMain() {
-#if defined(__linux__) || defined(_WIN32)
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
         std::vector<u8> buffer(65536);
         while (running.load(std::memory_order_acquire)) {
             LinkHousekeeping();
@@ -1160,7 +1180,7 @@ private:
 
     // The test ping (SHADPS4_P2P_DELAY_MS): packets wait their turn here, sent by DelayMain.
     void DelayMain() {
-#if defined(__linux__) || defined(_WIN32)
+#if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
         std::unique_lock lock(delay_mutex);
         while (running.load(std::memory_order_acquire)) {
             if (delayed.empty()) {
@@ -1267,7 +1287,7 @@ int WriteIntegerOption(void* optval, u32* optlen, int value) {
 } // namespace
 
 P2PSocket::P2PSocket(int domain, int type, int protocol) : Socket(domain, type, protocol) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     if (!CreateReadinessPair(&readiness_fd, &readiness_signal_fd)) {
         LOG_ERROR(Lib_Net, "P2P readiness socket pair failed error={}", LastSocketError());
         valid = false;
@@ -1303,7 +1323,7 @@ int P2PSocket::Close() {
     connected = false;
     receive_cv.notify_all();
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     CloseSocket(readiness_signal_fd);
     CloseSocket(readiness_fd);
 #elif defined(__linux__)
@@ -1612,7 +1632,7 @@ int P2PSocket::ReceivePacket(void* buf, u32 len, int flags, OrbisNetSockaddr* fr
 
     if (!peek) {
         receive_queue.pop_front();
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
         if (receive_queue.empty() && IsValidSocket(readiness_fd)) {
             char signal = 0;
             (void)::recv(readiness_fd, &signal, sizeof(signal), 0);
@@ -1716,7 +1736,7 @@ void P2PSocket::EnqueuePacket(P2PDatagram packet) {
               ntohs(packet.source_port));
     receive_queue.push_back(std::move(packet));
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     if (was_empty && IsValidSocket(readiness_signal_fd)) {
         constexpr char signal = 1;
         if (::send(readiness_signal_fd, &signal, sizeof(signal), 0) < 0) {

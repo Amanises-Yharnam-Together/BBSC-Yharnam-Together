@@ -576,6 +576,7 @@ s32 PS4_SYSV_ABI sceNpMatching2SignalingGetConnectionStatus(OrbisNpMatching2Cont
         return ORBIS_NP_MATCHING2_ERROR_INVALID_CONTEXT_ID;
     }
 
+    std::scoped_lock rooms{RoomsMutex()};
     constexpr s32 kInactive = 0;
     constexpr s32 kPending = 1;
     constexpr s32 kActive = 2;

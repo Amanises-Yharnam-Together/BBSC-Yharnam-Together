@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/types.h"
+#include "core/guest_call.h"
 #include "core/libraries/np/np_types.h"
 #include "core/libraries/rtc/rtc.h"
 #include "core/libraries/system/userservice.h"
@@ -169,45 +170,42 @@ enum OrbisNpMatching2Role : u8 {
 };
 
 // Context callback function
-using OrbisNpMatching2ContextCallback = PS4_SYSV_ABI void (*)(OrbisNpMatching2ContextId contextId,
-                                                              OrbisNpMatching2Event event,
-                                                              OrbisNpMatching2EventCause cause,
-                                                              int errorCode, void* userdata);
+using OrbisNpMatching2ContextCallback =
+    Core::GuestFn<void(OrbisNpMatching2ContextId contextId, OrbisNpMatching2Event event,
+                       OrbisNpMatching2EventCause cause, int errorCode, void* userdata)>;
 
 // Lobby event callback function
 using OrbisNpMatching2LobbyEventCallback =
-    PS4_SYSV_ABI void (*)(OrbisNpMatching2ContextId contextId, OrbisNpMatching2LobbyId lobbyId,
-                          OrbisNpMatching2Event event, const void* data, void* userdata);
+    Core::GuestFn<void(OrbisNpMatching2ContextId contextId, OrbisNpMatching2LobbyId lobbyId,
+                       OrbisNpMatching2Event event, const void* data, void* userdata)>;
 
 // Lobby message callback function
 using OrbisNpMatching2LobbyMessageCallback =
-    PS4_SYSV_ABI void (*)(OrbisNpMatching2ContextId contextId, OrbisNpMatching2LobbyId lobbyId,
-                          OrbisNpMatching2LobbyMemberId srcMemberId, OrbisNpMatching2Event event,
-                          const void* data, void* userdata);
+    Core::GuestFn<void(OrbisNpMatching2ContextId contextId, OrbisNpMatching2LobbyId lobbyId,
+                       OrbisNpMatching2LobbyMemberId srcMemberId, OrbisNpMatching2Event event,
+                       const void* data, void* userdata)>;
 
 // Request callback function
-using OrbisNpMatching2RequestCallback = PS4_SYSV_ABI void (*)(OrbisNpMatching2ContextId,
-                                                              OrbisNpMatching2RequestId,
-                                                              OrbisNpMatching2Event, int,
-                                                              const void*, void*);
+using OrbisNpMatching2RequestCallback =
+    Core::GuestFn<void(OrbisNpMatching2ContextId, OrbisNpMatching2RequestId, OrbisNpMatching2Event,
+                       int, const void*, void*)>;
 
 // Room event callback function
-using OrbisNpMatching2RoomEventCallback = PS4_SYSV_ABI void (*)(OrbisNpMatching2ContextId contextId,
-                                                                OrbisNpMatching2RoomId roomId,
-                                                                OrbisNpMatching2Event event,
-                                                                const void* data, void* userdata);
+using OrbisNpMatching2RoomEventCallback =
+    Core::GuestFn<void(OrbisNpMatching2ContextId contextId, OrbisNpMatching2RoomId roomId,
+                       OrbisNpMatching2Event event, const void* data, void* userdata)>;
 
 // Room message callback function
 using OrbisNpMatching2RoomMessageCallback =
-    PS4_SYSV_ABI void (*)(OrbisNpMatching2ContextId contextId, OrbisNpMatching2RoomId roomId,
-                          OrbisNpMatching2RoomMemberId srcMemberId, OrbisNpMatching2Event event,
-                          const void* data, void* userdata);
+    Core::GuestFn<void(OrbisNpMatching2ContextId contextId, OrbisNpMatching2RoomId roomId,
+                       OrbisNpMatching2RoomMemberId srcMemberId, OrbisNpMatching2Event event,
+                       const void* data, void* userdata)>;
 
 // Signaling callback function
 using OrbisNpMatching2SignalingCallback =
-    PS4_SYSV_ABI void (*)(OrbisNpMatching2ContextId contextId, OrbisNpMatching2RoomId roomId,
-                          OrbisNpMatching2RoomMemberId roomMemberId, OrbisNpMatching2Event event,
-                          int errorCode, void* userdata);
+    Core::GuestFn<void(OrbisNpMatching2ContextId contextId, OrbisNpMatching2RoomId roomId,
+                       OrbisNpMatching2RoomMemberId roomMemberId, OrbisNpMatching2Event event,
+                       int errorCode, void* userdata)>;
 
 struct OrbisNpMatching2RoomGroup;
 struct OrbisNpMatching2RoomGroupInfo;
@@ -988,8 +986,8 @@ using OrbisNpSignalingConnectionId = s32;
 using OrbisNpSignalingRequestId = u32;
 
 // Signaling handler callback function
-using OrbisNpSignalingHandler = PS4_SYSV_ABI void (*)(u32 ctxId, u32 connId, s32 event,
-                                                      s32 errorCode, void* userArg);
+using OrbisNpSignalingHandler =
+    Core::GuestFn<void(u32 ctxId, u32 connId, s32 event, s32 errorCode, void* userArg)>;
 
 // Signaling event
 constexpr s32 ORBIS_NP_SIGNALING_EVENT_DEAD = 0;

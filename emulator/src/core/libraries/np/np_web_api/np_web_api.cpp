@@ -103,7 +103,7 @@ s32 PS4_SYSV_ABI sceNpWebApiRegisterExtdPushEventCallback(s32 titleUserCtxId, s3
         return ORBIS_NP_WEBAPI_ERROR_INVALID_ARGUMENT;
     }
     LOG_INFO(Lib_NpWebApi, "called, titleUserCtxId = {:#x}, filterId = {:#x}, cbFunc = {}",
-             titleUserCtxId, filterId, fmt::ptr(cbFunc));
+             titleUserCtxId, filterId, fmt::ptr(Core::GuestPointer(cbFunc)));
     return registerExtdPushEventCallback(titleUserCtxId, filterId, cbFunc, nullptr, pUserArg);
 }
 
@@ -114,7 +114,7 @@ s32 PS4_SYSV_ABI sceNpWebApiRegisterNotificationCallback(s32 titleUserCtxId,
         return ORBIS_NP_WEBAPI_ERROR_INVALID_ARGUMENT;
     }
     LOG_INFO(Lib_NpWebApi, "called, titleUserCtxId = {:#x}, cbFunc = {}", titleUserCtxId,
-             fmt::ptr(cbFunc));
+             fmt::ptr(Core::GuestPointer(cbFunc)));
     return registerNotificationCallback(titleUserCtxId, cbFunc, pUserArg);
 }
 
@@ -125,7 +125,7 @@ s32 PS4_SYSV_ABI sceNpWebApiRegisterPushEventCallback(s32 titleUserCtxId, s32 fi
         return ORBIS_NP_WEBAPI_ERROR_INVALID_ARGUMENT;
     }
     LOG_INFO(Lib_NpWebApi, "called, titleUserCtxId = {:#x}, filterId = {:#x}, cbFunc = {}",
-             titleUserCtxId, filterId, fmt::ptr(cbFunc));
+             titleUserCtxId, filterId, fmt::ptr(Core::GuestPointer(cbFunc)));
     return registerPushEventCallback(titleUserCtxId, filterId, cbFunc, pUserArg);
 }
 
@@ -136,7 +136,7 @@ s32 PS4_SYSV_ABI sceNpWebApiRegisterServicePushEventCallback(
         return ORBIS_NP_WEBAPI_ERROR_INVALID_ARGUMENT;
     }
     LOG_INFO(Lib_NpWebApi, "called, titleUserCtxId = {:#x}, filterId = {:#x}, cbFunc = {}",
-             titleUserCtxId, filterId, fmt::ptr(cbFunc));
+             titleUserCtxId, filterId, fmt::ptr(Core::GuestPointer(cbFunc)));
     return registerServicePushEventCallback(titleUserCtxId, filterId, cbFunc, nullptr, nullptr,
                                             pUserArg);
 }
@@ -472,7 +472,7 @@ s32 PS4_SYSV_ABI sceNpWebApiIntRegisterServicePushEventCallback(
         return ORBIS_NP_WEBAPI_ERROR_INVALID_ARGUMENT;
     }
     LOG_INFO(Lib_NpWebApi, "called, titleUserCtxId = {:#x}, cbFunc = {}", titleUserCtxId,
-             fmt::ptr(cbFunc));
+             fmt::ptr(Core::GuestPointer(cbFunc)));
     return registerServicePushEventCallback(titleUserCtxId, filterId, nullptr, cbFunc, nullptr,
                                             pUserArg);
 }
@@ -484,7 +484,7 @@ s32 PS4_SYSV_ABI sceNpWebApiIntRegisterServicePushEventCallbackA(
         return ORBIS_NP_WEBAPI_ERROR_INVALID_ARGUMENT;
     }
     LOG_INFO(Lib_NpWebApi, "called, titleUserCtxId = {:#x}, cbFunc = {}", titleUserCtxId,
-             fmt::ptr(cbFunc));
+             fmt::ptr(Core::GuestPointer(cbFunc)));
     return registerServicePushEventCallback(titleUserCtxId, filterId, nullptr, nullptr, cbFunc,
                                             pUserArg);
 }
@@ -504,7 +504,7 @@ s32 PS4_SYSV_ABI sceNpWebApiRegisterExtdPushEventCallbackA(
         return ORBIS_NP_WEBAPI_ERROR_INVALID_ARGUMENT;
     }
     LOG_INFO(Lib_NpWebApi, "called, titleUserCtxId = {:#x}, cbFunc = {}", titleUserCtxId,
-             fmt::ptr(cbFunc));
+             fmt::ptr(Core::GuestPointer(cbFunc)));
     return registerExtdPushEventCallbackA(titleUserCtxId, filterId, cbFunc, pUserArg);
 }
 

@@ -509,6 +509,46 @@ private:
     std::optional<s64> since_ms;
 };
 
+// The guest's map reload that a join ends with. The network script asks for it once
+// (SummonReloadStart, 0x01389440, a Lua C function), when the "joining" message closes; with fewer
+// than two players in the game's member list at that moment (GameMan +0x16F8 -> +0x18) and the
+// player alive, the game returns without a word and never asks again: the join hangs until
+// NetSync's own limit (60 s) stops it, and the guest starts over. The list is filled from the
+// session a moment later, so the reload is held and made then.
+class HeldSummonReload {
+public:
+    static constexpr s32 PlayersNeeded = 2;
+    static constexpr s64 GiveUpAfterMs = 60'000;
+    // NetSync +0x84 while a guest joins: 1 and 2 before the reload, 3 in it, 4 in the world.
+    static constexpr s32 LastStateBeforeReload = 2;
+
+    // The script asks for the reload. True when the game is about to drop it.
+    bool Asked(s32 players, s32 hp, s64 now_ms) {
+        held_since = players < PlayersNeeded && hp > 0 ? std::optional{now_ms} : std::nullopt;
+        return held_since.has_value();
+    }
+
+    // Each frame: true once, when the held reload can be made.
+    bool Due(s32 players, s32 sync_state, s64 now_ms) {
+        if (!held_since) {
+            return false;
+        }
+        if (sync_state < 1 || sync_state > LastStateBeforeReload ||
+            now_ms - *held_since > GiveUpAfterMs) {
+            held_since.reset(); // the join is over, or the reload came another way
+            return false;
+        }
+        if (players < PlayersNeeded) {
+            return false;
+        }
+        held_since.reset();
+        return true;
+    }
+
+private:
+    std::optional<s64> held_since;
+};
+
 // A team's guest stays in its world (no reload home), so a white phantom whose session is over is
 // made a player again, once it has stood alone (no session, matching idle) for ReturnAfterMs: a
 // join makes it a phantom first, while the session is not yet the game's (rig 2026-10-14: a guest

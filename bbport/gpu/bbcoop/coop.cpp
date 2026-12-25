@@ -128,9 +128,14 @@ extern "C" void bbcoop_install(unsigned char* image, uint64_t eboot_size, void* 
         Loader, "Co-op: started {} UTC, build {}, FPS preset {}, extra patches {}, event files {}",
         started, BB_SCM_REV, environment("BB_FPS_PRESET", "?"), environment("BB_PATCHES", "none"),
         event_files != 0 ? fmt::format("{:016x}", event_files) : std::string{"unread"});
+#ifdef __aarch64__
+    // Hooks are the runtime's here (mac/bbcoop/guest_hooks.cpp): no trampolines, so no room for them.
+    Core::RegisterPatchModule(image, eboot_size, code, code_size);
+#else
     if (code != nullptr) {
         Core::RegisterPatchModule(image, eboot_size, code, code_size);
     }
+#endif
 #ifdef _WIN32
     // The loader's own last-chance handler stays: it writes the co-op crash report itself
     // (bbcoop_crash_report) before it ends the process.

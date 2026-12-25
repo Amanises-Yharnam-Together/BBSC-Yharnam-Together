@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/types.h"
+#include "core/guest_call.h"
 #include "core/libraries/np/np_types.h"
 
 namespace Core::Loader {
@@ -71,13 +72,13 @@ struct OrbisNpWebApi2PushEventExtdData {
     u64 data_len;
 };
 
-using OrbisNpWebApi2PushEventCallback = void PS4_SYSV_ABI (*)(
+using OrbisNpWebApi2PushEventCallback = Core::GuestFn<void(
     s32 user_ctx_id, s32 callback_id, const char* np_service_name,
     OrbisNpServiceLabel np_service_label, const OrbisNpPeerAddressA* to,
     const OrbisNpOnlineId* to_online_id, const OrbisNpPeerAddressA* from,
     const OrbisNpOnlineId* from_online_id, const OrbisNpWebApi2PushEventDataType* data_type,
     const char* data, u64 data_len, const OrbisNpWebApi2PushEventExtdData* extd_data,
-    u64 extd_data_num, void* user_arg);
+    u64 extd_data_num, void* user_arg)>;
 
 enum OrbisNpWebApi2PushEventPushContextCallbackType {
     Unknown = -1,
@@ -89,14 +90,14 @@ struct OrbisNpWebApi2PushEventPushContextId {
     char uuid[37];
 };
 
-using OrbisNpWebApi2PushEventPushContextCallback = void PS4_SYSV_ABI (*)(
+using OrbisNpWebApi2PushEventPushContextCallback = Core::GuestFn<void(
     s32 user_ctx_id, s32 callback_id, const OrbisNpWebApi2PushEventPushContextId* push_ctx_id,
     OrbisNpWebApi2PushEventPushContextCallbackType cb_type, const char* np_service_name,
     OrbisNpServiceLabel np_service_label, const OrbisNpPeerAddressA* to,
     const OrbisNpOnlineId* to_online_id, const OrbisNpPeerAddressA* from,
     const OrbisNpOnlineId* from_online_id, const OrbisNpWebApi2PushEventDataType* data_type,
     const char* data, u64 data_len, const OrbisNpWebApi2PushEventExtdData* extd_data,
-    u64 extd_data_num, void* user_arg);
+    u64 extd_data_num, void* user_arg)>;
 
 void RegisterLib(Core::Loader::SymbolsResolver* sym);
 } // namespace Libraries::Np::NpWebApi2

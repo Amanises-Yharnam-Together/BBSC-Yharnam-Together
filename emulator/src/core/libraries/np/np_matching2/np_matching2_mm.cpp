@@ -153,6 +153,7 @@ std::string ExtractProtoBytes(const std::vector<u8>& payload, size_t offset = 0)
 
 void DispatchRequestComplete(const PendingRequest& pr, ShadNet::ErrorType error,
                              const std::vector<u8>& body) {
+    std::scoped_lock rooms{RoomsMutex()};
     ContextObject* ctx = ContextManager::Instance().Get(pr.ctx_id);
     if (!ctx) {
         return;
@@ -340,6 +341,7 @@ void BuildMemberUpdate(CallbackPayload& p, const RoomCache& rc, const MemberCach
 }
 
 void HandleRoomEvent(const ShadNet::NotifyRoomEvent& n) {
+    std::scoped_lock rooms{RoomsMutex()};
     ContextObject* ctx =
         ContextManager::Instance().Get(static_cast<OrbisNpMatching2ContextId>(n.ctx_id));
     if (!ctx) {
@@ -604,6 +606,7 @@ void HandleRoomEvent(const ShadNet::NotifyRoomEvent& n) {
 }
 
 void HandleRoomMessage(const ShadNet::NotifyRoomMessage& n) {
+    std::scoped_lock rooms{RoomsMutex()};
     ContextObject* ctx =
         ContextManager::Instance().Get(static_cast<OrbisNpMatching2ContextId>(n.ctx_id));
     if (!ctx) {
@@ -657,6 +660,7 @@ void HandleRoomMessage(const ShadNet::NotifyRoomMessage& n) {
 } // namespace
 
 bool OwnsItsRoom() {
+    std::scoped_lock rooms{RoomsMutex()};
     for (OrbisNpMatching2ContextId id = 1; id <= ContextManager::kMaxContexts; ++id) {
         if (const ContextObject* ctx = ContextManager::Instance().Get(id);
             ctx && ctx->room_id != 0 && ctx->is_room_owner) {
@@ -667,6 +671,7 @@ bool OwnsItsRoom() {
 }
 
 bool OwnedRoomHasOthers() {
+    std::scoped_lock rooms{RoomsMutex()};
     for (OrbisNpMatching2ContextId id = 1; id <= ContextManager::kMaxContexts; ++id) {
         const ContextObject* ctx = ContextManager::Instance().Get(id);
         if (!ctx || ctx->room_id == 0 || !ctx->is_room_owner) {
@@ -873,7 +878,8 @@ s32 MmSubmitRequest(OrbisNpMatching2ContextId ctx_id, OrbisNpMatching2RequestId 
              "MmSubmitRequest: ctx={} reqId={} event={:#x} cmd={} aVariant={} callback={:#x} "
              "arg={}",
              ctx_id, req_id, static_cast<u16>(req_event), static_cast<u16>(cmd), a_variant,
-             reinterpret_cast<std::uintptr_t>(request_cb.callback), fmt::ptr(request_cb.arg));
+             reinterpret_cast<std::uintptr_t>(Core::GuestPointer(request_cb.callback)),
+             fmt::ptr(request_cb.arg));
 
     u64 pkt_id = 0;
     {

@@ -11,9 +11,8 @@ template <class T>
 class Singleton {
 public:
     static T* Instance() {
-        if (!m_instance) {
-            m_instance = std::make_unique<T>();
-        }
+        // Made once, by whichever thread comes first, and seen whole by the others.
+        [[maybe_unused]] static const bool made = (m_instance = std::make_unique<T>(), true);
         return m_instance.get();
     }
 

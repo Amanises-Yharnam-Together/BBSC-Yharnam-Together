@@ -862,6 +862,34 @@ TEST(LeavingFlag, ClearedOnceAGuestStandsAloneAWhile) {
     EXPECT_FALSE(leaving.Clear(true, false, 10'000)) << "on again: its own wait again";
 }
 
+TEST(HeldSummonReload, TheReloadTheGameDropsIsMadeOnceTheHostIsListed) {
+    HeldSummonReload reload;
+    EXPECT_FALSE(reload.Due(2, 2, 0)) << "nothing asked for";
+    EXPECT_FALSE(reload.Asked(2, 500, 0)) << "the game makes it itself";
+    EXPECT_FALSE(reload.Due(2, 2, 1));
+
+    EXPECT_TRUE(reload.Asked(1, 500, 1000)) << "too early: the game drops it";
+    EXPECT_FALSE(reload.Due(1, 2, 1100)) << "the host is not listed yet";
+    EXPECT_TRUE(reload.Due(2, 2, 1200));
+    EXPECT_FALSE(reload.Due(2, 2, 1300)) << "once only";
+}
+
+TEST(HeldSummonReload, NeverOutsideItsJoin) {
+    HeldSummonReload reload;
+    EXPECT_FALSE(reload.Asked(1, 0, 0)) << "dead: the game asks again by itself";
+
+    EXPECT_TRUE(reload.Asked(1, 500, 0));
+    EXPECT_FALSE(reload.Due(2, 0, 100)) << "the join is over";
+    EXPECT_FALSE(reload.Due(2, 2, 200)) << "and forgotten with it";
+
+    EXPECT_TRUE(reload.Asked(1, 500, 0));
+    EXPECT_FALSE(reload.Due(2, 3, 100)) << "a reload runs already";
+    EXPECT_FALSE(reload.Due(2, 2, 200));
+
+    EXPECT_TRUE(reload.Asked(1, 500, 0));
+    EXPECT_FALSE(reload.Due(2, 2, HeldSummonReload::GiveUpAfterMs + 1));
+}
+
 TEST(PhantomHome, APhantomAloneAWhileIsAPlayerAgainNeverWhileItJoins) {
     PhantomHome home;
     EXPECT_FALSE(home.Due(true, false, 0)) << "in a session (or joining): the game's phantom";

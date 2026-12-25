@@ -22,6 +22,7 @@
 #include "coop/coop_messages.h"
 #include "core/bloodborne_compass.h"
 #include "core/bloodborne_pings.h"
+#include "core/guest_call.h"
 
 namespace Core::Bloodborne {
 namespace {
@@ -125,8 +126,8 @@ void PlayPingSound() {
     if (!known || sounds < 0x10000) {
         return;
     }
-    using PlaySystemSound = void PS4_SYSV_ABI (*)(u64 sounds, s32 sound);
-    reinterpret_cast<PlaySystemSound>(image_base + SystemSoundOffset)(sounds, SystemSoundCursor);
+    using PlaySystemSound = GuestFn<void(u64 sounds, s32 sound)>;
+    GuestCast<PlaySystemSound>(image_base + SystemSoundOffset)(sounds, SystemSoundCursor);
 }
 
 std::string Where(const PingPoint& at) {

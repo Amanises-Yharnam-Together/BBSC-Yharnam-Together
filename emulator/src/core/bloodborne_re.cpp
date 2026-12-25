@@ -53,6 +53,7 @@
 #include "core/debugger.h"
 #include "core/emulator_settings.h"
 #include "core/file_format/psf.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/server_link.h"
 #include "core/libraries/network/sockets.h"
 #include "core/libraries/np/np_handler.h"
@@ -231,8 +232,8 @@ bool EndPlayerEffect(u64 player, s32 effect_id) {
     u64 node = ReadValue<u64>(manager, 0x08);
     for (size_t index = 0; node >= 0x10000 && index < 512; ++index) {
         if (ReadValue<s32>(node, 0x40) == effect_id) {
-            using Remove = void PS4_SYSV_ABI (*)(u64 manager, u64 node, u32 now);
-            reinterpret_cast<Remove>(image_base + RemoveEffectNodeOffset)(manager, node, 1);
+            using Remove = GuestFn<void(u64 manager, u64 node, u32 now)>;
+            GuestCast<Remove>(image_base + RemoveEffectNodeOffset)(manager, node, 1);
             return true;
         }
         const u64 next = ReadValue<u64>(node, 0x58);
@@ -755,9 +756,8 @@ void ReconcileMemberPresence() {
     static std::unordered_map<u64, s64> first_seen;
     static std::unordered_set<u64> stale_hidden;
     static std::unordered_map<u64, FadeBack> fade_back;
-    using SetDisabled = void PS4_SYSV_ABI (*)(u64, bool);
-    const auto set_disabled =
-        reinterpret_cast<SetDisabled>(image_base + SetCharacterDisabledOffset);
+    using SetDisabled = GuestFn<void(u64, bool)>;
+    const auto set_disabled = GuestCast<SetDisabled>(image_base + SetCharacterDisabledOffset);
     const std::vector<OtherPlayer> others = OtherPlayers();
     std::unordered_set<u64> present;
     for (const OtherPlayer& other : others) {

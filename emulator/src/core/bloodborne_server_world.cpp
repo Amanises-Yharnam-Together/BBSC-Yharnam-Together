@@ -38,6 +38,7 @@
 #include "core/bloodborne_invasion.h"
 #include "core/bloodborne_lamp_points.h"
 #include "core/bloodborne_team.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/server_link.h"
 #include "core/libraries/np/np_matching2/np_matching2.h"
 
@@ -1805,7 +1806,7 @@ bool CutsceneSkipPressed() {
     static std::mutex skip_mutex;
     std::scoped_lock lock{skip_mutex};
     const bool press = cutscene_skip.Press(
-        team_load_covers.load(std::memory_order_relaxed), remo_step.load(std::memory_order_relaxed),
+        team_load_covers.load(std::memory_order_relaxed), remo_step.load(std::memory_order_acquire),
         remo_step_ms.load(std::memory_order_relaxed), SteadyMilliseconds());
     if (press && !skip_pressed.exchange(true, std::memory_order_relaxed)) {
         LOG_INFO(Debug,
@@ -1820,7 +1821,7 @@ bool CutsceneSkipPressed() {
 
 CutsceneVote::Pad CutsceneVotePad(bool options) {
     const s64 now_ms = SteadyMilliseconds();
-    const int step = remo_step.load(std::memory_order_relaxed);
+    const int step = remo_step.load(std::memory_order_acquire);
     const bool playing =
         (step == CutsceneSkip::PrologueStep || step == CutsceneSkip::PlayStep) &&
         now_ms - remo_step_ms.load(std::memory_order_relaxed) <= CutsceneSkip::LongestMs;
@@ -1890,7 +1891,7 @@ void PS4_SYSV_ABI NoteRemoStep(u64 step, const GuestRegisterSnapshot*) {
     const int now_step = static_cast<int>(step);
     if (remo_step.load(std::memory_order_relaxed) != now_step) {
         remo_step_ms.store(SteadyMilliseconds(), std::memory_order_relaxed);
-        remo_step.store(now_step, std::memory_order_relaxed);
+        remo_step.store(now_step, std::memory_order_release);
         LOG_INFO(Debug, "Co-op cutscene: the cutscene player's step is {}",
                  Steps[step % Steps.size()]);
     }
@@ -1949,7 +1950,7 @@ void UpdateTeamLoad() {
         needed = TeamLoad::OthersHere(members, lobby_member, maps, map);
         // A cutscene playing (SprjRemoMan's RegistWait .. Update): not ready, so it is skipped
         // under the screen.
-        const int step = remo_step.load(std::memory_order_relaxed);
+        const int step = remo_step.load(std::memory_order_acquire);
         const bool cutscene =
             step >= 1 && step <= CutsceneSkip::PlayStep &&
             now_ms - remo_step_ms.load(std::memory_order_relaxed) < CutsceneSkip::LongestMs;
@@ -2135,8 +2136,7 @@ void LeaveTeamInPlay(u64 manager) {
         }
     }
     if (matching != 0) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64)>(image_base +
-                                                     MultiPlayStopRequestOffset)(manager);
+        GuestCast<void(u64)>(image_base + MultiPlayStopRequestOffset)(manager);
     }
     LOG_INFO(Debug,
              "Co-op team menu: out of the team ({}): {}; the save plays on alone where it "
@@ -2259,8 +2259,7 @@ void BecomeTeamHost() {
     if (type == 0 && team != CoopGuestTeam) {
         return;
     }
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32, s32)>(image_base + SetChrTypeOffset)(
-        0, LocalPlayerEntity, 0);
+    GuestCast<void(u64, s32, s32)>(image_base + SetChrTypeOffset)(0, LocalPlayerEntity, 0);
     LOG_INFO(Debug,
              "Co-op team play: this host's character is a live player's now (type {} team {} "
              "-> type {} team {})",
@@ -2313,8 +2312,7 @@ void FollowLeaderInPlay(u64 manager) {
     }
     const s32 matching = ReadValue<s32>(manager, 0x124);
     if (matching != 0) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64)>(image_base +
-                                                     MultiPlayStopRequestOffset)(manager);
+        GuestCast<void(u64)>(image_base + MultiPlayStopRequestOffset)(manager);
     }
     RequestServerHello();
     LOG_INFO(Debug,
@@ -2471,9 +2469,8 @@ bool TickTeamJoin(bool ready) {
     }
     static LeavingFlag leaving;
     if (leaving.Clear(EventFlagOn(LeavingFlag::Flag), InPartySession(), SteadyMilliseconds())) {
-        using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
-        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, LeavingFlag::Flag,
-                                                                             false);
+        using SetFlag = GuestFn<void(u64, s32, bool)>;
+        GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, LeavingFlag::Flag, false);
         LOG_INFO(Debug,
                  "Co-op team join: flag {} (a player on the way out) cleared: this game "
                  "stands alone in its world",
@@ -2496,6 +2493,7 @@ bool TickTeamJoin(bool ready) {
     if (!in_team) {
         return true; // alone (from the title, or out of its team since): no session to open or join
     }
+    TickHeldSummonReload();
     const u64 net_sync = ReadValue<u64>(image_base + SummonSessionRulesPointerOffset, 0);
     if (net_sync >= 0x10000 && HasMemoryAccess(net_sync + 0x84, 4, MemoryProt::CpuWrite) &&
         TakenOverSyncStalled(TeamHostTookOver(), ReadValue<s32>(manager, 0x124),
@@ -2564,8 +2562,7 @@ bool TickTeamJoin(bool ready) {
     case TeamJoin::Action::LeaveAlone:
         // Phase 7: the others left the room (only the server ends a session, so it stays with this
         // guest alone in it): it leaves, and joins the session its host opens again.
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64)>(image_base +
-                                                     MultiPlayStopRequestOffset)(manager);
+        GuestCast<void(u64)>(image_base + MultiPlayStopRequestOffset)(manager);
         LOG_INFO(Debug,
                  "Co-op team join: alone in the session; leaving it to join the host's next");
         break;
@@ -2816,11 +2813,11 @@ std::optional<WorldStore> ReadWorldStore() {
 
 // Sets the store's world flags to `target`'s: how many changed.
 size_t SetWorldFlags(const WorldStore& world, const WorldFlags& target) {
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     const auto changes = WorldFlagChanges(world.store.flags_per_block, world.blocks, target);
     std::string which;
     for (const auto& [flag, on] : changes) {
-        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
+        GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
         if (which.size() < 600) {
             which += fmt::format(" {}{}", on ? "" : "-", flag);
         }
@@ -3176,10 +3173,10 @@ void ApplyTeamWorldOnLoad(bool trip) {
         // back): the team's lamps lit again, and on this character's lamp list, or the game puts
         // them out again (Kaniel's play test 2026-10-18: krolebord's lamps listed only Cathedral
         // Ward, his own save's).
-        using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+        using SetFlag = GuestFn<void(u64, s32, bool)>;
         const std::vector<s32> lamp_flags = TeamLampFlagsToSet(target, EventFlagOn);
         for (const s32 flag : lamp_flags) {
-            reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
+            GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
         }
         if (!lamp_flags.empty()) {
             ListLamps(TeamWorldLamps(store->store.flags_per_block, target.blocks, target));
@@ -3334,9 +3331,9 @@ void FollowTeamTimeOfDay(s64 now_ms) {
     if (team.on.empty() || global < 0x10000 || TryRead<u8>(global, 0x08).value_or(1) != 0) {
         return;
     }
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     for (const s32 flag : TimeOfDayToFollow(team, EventFlagOn)) {
-        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
+        GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
         LOG_INFO(Debug, "Co-op team world: the team's time of day is this guest's too (flag {})",
                  flag);
     }
@@ -3359,10 +3356,10 @@ void ApplyTeamTimeOfDayOnLoad() {
         }
         changes = TeamTimeOfDayAtLoad(WorldFlagsOf(*team_world), flags_per_block, EventFlagOn);
     }
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     std::string which;
     for (const auto& [flag, on] : changes) {
-        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
+        GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
         which += fmt::format(" {}{}", on ? "" : "-", flag);
     }
     if (!which.empty()) {
@@ -3399,13 +3396,13 @@ void FollowTeamStory(s64 now_ms) {
         follow = TeamStoryToFollow(team_story_followed, target);
         team_story_followed = std::move(target);
     }
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     std::string which;
     for (const auto& [flag, on] : follow) {
         if (EventFlagOn(flag) == on) {
             continue;
         }
-        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
+        GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
         if (which.size() < 300) {
             which += fmt::format(" {}{}", on ? "" : "-", flag);
         }
@@ -3760,11 +3757,11 @@ bool RestoreInvasionHome(bool respawn) {
     if (!store || global < 0x10000) {
         return false;
     }
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     const auto changes =
         WorldFlagChanges(store->store.flags_per_block, store->blocks, home->flags, true);
     for (const auto& [flag, on] : changes) {
-        reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
+        GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, on);
     }
     if (respawn) {
         WriteValue(global, 0x1528, home->respawn);
@@ -3800,14 +3797,12 @@ void InvaderGoHome(bool died, bool tell_server) {
     }
     const u64 manager = GetMatchingState();
     if (InPartySession() && manager >= 0x10000) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64)>(image_base +
-                                                     MultiPlayStopRequestOffset)(manager);
+        GuestCast<void(u64)>(image_base + MultiPlayStopRequestOffset)(manager);
     }
     const u64 player = GetLocalPlayer();
     if (player >= 0x10000 && HasMemoryAccess(player, 0x7C, MemoryProt::CpuRead) &&
         ReadValue<s32>(player, 0x78) != 0) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32, s32)>(image_base + SetChrTypeOffset)(
-            0, LocalPlayerEntity, 0);
+        GuestCast<void(u64, s32, s32)>(image_base + SetChrTypeOffset)(0, LocalPlayerEntity, 0);
     }
     const int slot = character_slot.load();
     const auto home =
@@ -4024,8 +4019,8 @@ void TickInvasion() {
                  start->session().host(), join.kind, join.sign,
                  join.make_hostile ? ", the fallback" : "", joined ? "joined" : "not joined");
         if (joined && join.make_hostile) {
-            reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32, s32)>(image_base + SetChrTypeOffset)(
-                0, LocalPlayerEntity, InvaderCharacterType);
+            GuestCast<void(u64, s32, s32)>(image_base + SetChrTypeOffset)(0, LocalPlayerEntity,
+                                                                          InvaderCharacterType);
         }
         break;
     }
@@ -4064,8 +4059,8 @@ void TickInvasion() {
         const u64 player = GetLocalPlayer();
         if (player >= 0x10000 && HasMemoryAccess(player, 0x7C, MemoryProt::CpuRead) &&
             ReadValue<s32>(player, 0x78) != InvaderCharacterType) {
-            reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32, s32)>(image_base + SetChrTypeOffset)(
-                0, LocalPlayerEntity, InvaderCharacterType);
+            GuestCast<void(u64, s32, s32)>(image_base + SetChrTypeOffset)(0, LocalPlayerEntity,
+                                                                          InvaderCharacterType);
         }
     }
     // Its death ends the invasion on the server (its vitals): if no end came after a while (the

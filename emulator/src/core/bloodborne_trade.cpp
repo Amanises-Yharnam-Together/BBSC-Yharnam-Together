@@ -33,6 +33,7 @@
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_team.h"
 #include "core/bloodborne_trade.h"
+#include "core/guest_call.h"
 
 #include <array>
 #include <cstring>
@@ -93,9 +94,8 @@ u64 PlayerGameData() {
 
 s32 GoodsIndex(u64 data, u32 goods) {
     const u32 item_id = GoodsCategory | goods;
-    using Find = s32 PS4_SYSV_ABI (*)(u64 inventory, const u32* item_id);
-    return reinterpret_cast<Find>(image_base + InventoryFindOffset)(data + InventoryOffset,
-                                                                    &item_id);
+    using Find = GuestFn<s32(u64 inventory, const u32* item_id)>;
+    return GuestCast<Find>(image_base + InventoryFindOffset)(data + InventoryOffset, &item_id);
 }
 
 // The inventory entry of a goods (its address), or 0 when the player has none.
@@ -213,9 +213,8 @@ const void* const ReadStreamVtable[8] = {
 std::optional<std::string> WriteGaitem(u64 object) {
     std::string bytes;
     GaitemStream stream{WriteStreamVtable, &bytes, 0, false};
-    using Write = void PS4_SYSV_ABI (*)(u64 object, GaitemStream* stream);
-    reinterpret_cast<Write>(ReadValue<u64>(ReadValue<u64>(object, 0), GaitemWriteSlot))(object,
-                                                                                        &stream);
+    using Write = GuestFn<void(u64 object, GaitemStream * stream)>;
+    GuestCast<Write>(ReadValue<u64>(ReadValue<u64>(object, 0), GaitemWriteSlot))(object, &stream);
     if (stream.failed) {
         return std::nullopt;
     }
@@ -226,9 +225,8 @@ std::optional<std::string> WriteGaitem(u64 object) {
 bool ReadGaitem(u64 object, const std::string& bytes) {
     std::string copy = bytes;
     GaitemStream stream{ReadStreamVtable, &copy, 0, false};
-    using Read = void PS4_SYSV_ABI (*)(u64 object, GaitemStream* stream);
-    reinterpret_cast<Read>(ReadValue<u64>(ReadValue<u64>(object, 0), GaitemReadSlot))(object,
-                                                                                      &stream);
+    using Read = GuestFn<void(u64 object, GaitemStream * stream)>;
+    GuestCast<Read>(ReadValue<u64>(ReadValue<u64>(object, 0), GaitemReadSlot))(object, &stream);
     return !stream.failed && stream.at == copy.size();
 }
 
@@ -239,14 +237,14 @@ u32 MakeGaitem(u32 item_id) {
         return 0;
     }
     u32 handle = 0;
-    using Make = void PS4_SYSV_ABI (*)(u32* out, u64 table, const u32* item_id);
-    reinterpret_cast<Make>(image_base + MakeGaitemOffset)(&handle, table, &item_id);
+    using Make = GuestFn<void(u32 * out, u64 table, const u32* item_id)>;
+    GuestCast<Make>(image_base + MakeGaitemOffset)(&handle, table, &item_id);
     return handle;
 }
 
 void ReleaseGaitem(u32 handle) {
-    using Release = void PS4_SYSV_ABI (*)(u32* handle);
-    reinterpret_cast<Release>(image_base + ReleaseGaitemOffset)(&handle);
+    using Release = GuestFn<void(u32 * handle)>;
+    GuestCast<Release>(image_base + ReleaseGaitemOffset)(&handle);
 }
 
 bool HasGaitem(u32 item_id) {
@@ -452,11 +450,11 @@ bool TakeTradeItems(std::span<TradeItem> items, u32 handle) {
             item.data = std::move(*written);
         }
     }
-    using ChangeCount = s32 PS4_SYSV_ABI (*)(u64 equip, u32 index, s32 delta, bool force,
-                                             bool no_replace, bool allow_111);
-    const auto change = reinterpret_cast<ChangeCount>(image_base + InventoryChangeCountOffset);
-    using Remove = s32 PS4_SYSV_ABI (*)(u64 equip, u32 index, bool unlink);
-    const auto remove = reinterpret_cast<Remove>(image_base + RemoveEntryOffset);
+    using ChangeCount =
+        GuestFn<s32(u64 equip, u32 index, s32 delta, bool force, bool no_replace, bool allow_111)>;
+    const auto change = GuestCast<ChangeCount>(image_base + InventoryChangeCountOffset);
+    using Remove = GuestFn<s32(u64 equip, u32 index, bool unlink)>;
+    const auto remove = GuestCast<Remove>(image_base + RemoveEntryOffset);
     // Items of their own first (by their entries' addresses, which a removal can change), the last
     // entry first.
     std::vector<s32> item_indexes;
@@ -521,8 +519,8 @@ void AddTradeItems(std::span<const TradeItem> items, ItemPopup popup) {
         }
         const u64 item_man = ReadValue<u64>(image_base + MapItemManPointerOffset, 0);
         if (HasVtable(item_man, MapItemManVtable, "trade give")) {
-            using Give = void PS4_SYSV_ABI (*)(u64 item_man, GiveList* list);
-            reinterpret_cast<Give>(image_base + GiveItemsOffset)(item_man, &list);
+            using Give = GuestFn<void(u64 item_man, GiveList * list)>;
+            GuestCast<Give>(image_base + GiveItemsOffset)(item_man, &list);
         } else {
             LOG_ERROR(Debug, "Bloodborne trade: no item man to add {}", TradeItemsText(items));
         }
@@ -562,9 +560,9 @@ void AddTradeItems(std::span<const TradeItem> items, ItemPopup popup) {
         if (item.kind == TradeItemKind::Echoes) {
             const u64 player = GetLocalPlayer();
             if (HasVirtual(player, 0x3D0, AddSoulsOffset, "trade AddSouls")) {
-                using AddSouls = void PS4_SYSV_ABI (*)(u64 player, s32 amount, s32, bool rates);
-                reinterpret_cast<AddSouls>(image_base + AddSoulsOffset)(
-                    player, static_cast<s32>(item.count), 0, false);
+                using AddSouls = GuestFn<void(u64 player, s32 amount, s32, bool rates)>;
+                GuestCast<AddSouls>(image_base +
+                                    AddSoulsOffset)(player, static_cast<s32>(item.count), 0, false);
             }
             continue;
         }
@@ -715,9 +713,9 @@ void RemoveBellItems() {
     if (data < 0x10000) {
         return;
     }
-    using ChangeCount = s32 PS4_SYSV_ABI (*)(u64 equip, u32 index, s32 delta, bool force,
-                                             bool no_replace, bool allow_111);
-    const auto change = reinterpret_cast<ChangeCount>(image_base + InventoryChangeCountOffset);
+    using ChangeCount =
+        GuestFn<s32(u64 equip, u32 index, s32 delta, bool force, bool no_replace, bool allow_111)>;
+    const auto change = GuestCast<ChangeCount>(image_base + InventoryChangeCountOffset);
     for (const u32 bell : BellGoods) {
         const u64 entry = GoodsEntry(data, bell);
         const s32 count = entry != 0 ? ReadValue<s32>(entry, 8) : 0;

@@ -56,6 +56,7 @@
 #include "core/debugger.h"
 #include "core/emulator_settings.h"
 #include "core/file_format/psf.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/sockets.h"
 #include "core/libraries/np/np_handler.h"
 #include "core/libraries/np/np_matching2/np_matching2_signaling.h"
@@ -505,20 +506,18 @@ u64 BuildOffscreenModel() {
         return 0;
     }
     const u64 allocate = ReadValue<u64>(ReadValue<u64>(heap, 0), 0x58);
-    const u64 renderer = reinterpret_cast<u64 PS4_SYSV_ABI (*)(u64, u64, u64)>(allocate)(
-        heap, BodyRendererSize, 0x10);
+    const u64 renderer = GuestCast<u64(u64, u64, u64)>(allocate)(heap, BodyRendererSize, 0x10);
     if (renderer < 0x10000) {
         return 0;
     }
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32)>(image_base + BodyRendererConstructorOffset)(
-        renderer, RankingBodyIndex);
+    GuestCast<void(u64, s32)>(image_base + BodyRendererConstructorOffset)(renderer,
+                                                                          RankingBodyIndex);
     std::memcpy(reinterpret_cast<void*>(renderer + 0x568),
                 reinterpret_cast<const void*>(data + 0x4AC), 0xF0);
     WriteValue<u8>(renderer, 0x658, ReadValue<u8>(data, 0xCA));
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, u64)>(image_base + BodyRendererSetArmourOffset)(
-        renderer, data + 0x240);
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32)>(image_base + BodyRendererSetCameraModeOffset)(
-        renderer, FaceCameraMode);
+    GuestCast<void(u64, u64)>(image_base + BodyRendererSetArmourOffset)(renderer, data + 0x240);
+    GuestCast<void(u64, s32)>(image_base + BodyRendererSetCameraModeOffset)(renderer,
+                                                                            FaceCameraMode);
     WriteValue<s32>(renderer, 0x7F0, 0);
     WriteValue<u8>(renderer, 0x660, 1);
     return renderer;
@@ -532,13 +531,11 @@ bool OffscreenModelDrawn(u64 renderer) {
 }
 
 void DestroyOffscreenModel(u64 renderer) {
-    const u64 heap =
-        reinterpret_cast<u64 PS4_SYSV_ABI (*)(u64)>(image_base + OwnerHeapOffset)(renderer);
+    const u64 heap = GuestCast<u64(u64)>(image_base + OwnerHeapOffset)(renderer);
     const u64 vtable = ReadValue<u64>(renderer, 0);
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64)>(ReadValue<u64>(vtable, 0x08))(renderer);
+    GuestCast<void(u64)>(ReadValue<u64>(vtable, 0x08))(renderer);
     if (heap >= 0x10000) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64, u64)>(
-            ReadValue<u64>(ReadValue<u64>(heap, 0), 0x70))(heap, renderer);
+        GuestCast<void(u64, u64)>(ReadValue<u64>(ReadValue<u64>(heap, 0), 0x70))(heap, renderer);
     }
 }
 
@@ -763,8 +760,8 @@ std::optional<s32> MemberDataSlot(u64 net, u64 member_id) {
     if (net < 0x10000 || !HasMemoryAccess(net, 0x88, MemoryProt::CpuRead)) {
         return std::nullopt;
     }
-    using IdEqual = bool PS4_SYSV_ABI (*)(u64 a, u64 b);
-    const auto id_equal = reinterpret_cast<IdEqual>(image_base + MemberIdEqualOffset);
+    using IdEqual = GuestFn<bool(u64 a, u64 b)>;
+    const auto id_equal = GuestCast<IdEqual>(image_base + MemberIdEqualOffset);
     const u64 head = ReadValue<u64>(net, 0x68);
     if (head < 0x10000 || !HasMemoryAccess(head, 8, MemoryProt::CpuRead)) {
         return std::nullopt;
@@ -795,11 +792,10 @@ u64 MemberDataPartsAddress(s32 slot) {
 // The game's own request (0x01781A70 sends the same): one zero byte on channel 0x0A, which the
 // member's game answers with all of its data.
 void SendMemberDataRequest(u64 net, u64 member_id) {
-    using Send =
-        s32 PS4_SYSV_ABI (*)(u64 net, u64 member_id, u32 channel, const void* buffer, u32 size);
+    using Send = GuestFn<s32(u64 net, u64 member_id, u32 channel, const void* buffer, u32 size)>;
     const u8 zero = 0;
-    reinterpret_cast<Send>(image_base + NetSyncSendOffset)(net, member_id, MemberDataRequestChannel,
-                                                           &zero, 1);
+    GuestCast<Send>(image_base + NetSyncSendOffset)(net, member_id, MemberDataRequestChannel, &zero,
+                                                    1);
 }
 
 } // namespace
@@ -821,7 +817,7 @@ void FinishWaitingJoins(bool in_session) {
                       SomeoneElseStands(view.board.members, view.member, PlayingMap());
     const s64 now = SteadyMilliseconds();
     const u64 net = ReadValue<u64>(image_base + SummonSessionRulesPointerOffset, 0);
-    using SetStep = void PS4_SYSV_ABI (*)(u64 task, s32 step);
+    using SetStep = GuestFn<void(u64 task, s32 step)>;
     std::vector<u64> done;
     ForEachJoinTask([&](u64 task) {
         const u64 identity = ReadValue<u64>(task, 0xC8);
@@ -855,7 +851,7 @@ void FinishWaitingJoins(bool in_session) {
         case MemberDataWait::Action::Create:
             WriteValue(task, 0xED, static_cast<u8>(flags | 1));
             if (step < CreateCharacterStep) {
-                reinterpret_cast<SetStep>(ReadValue<u64>(ReadValue<u64>(task, 0), 0x28))(
+                GuestCast<SetStep>(ReadValue<u64>(ReadValue<u64>(task, 0), 0x28))(
                     task, CreateCharacterStep);
             }
             done.push_back(identity);
@@ -951,7 +947,7 @@ void ResendOwnDataOnChange(bool in_session) {
         ReadValue<s32>(net, 0x84) == 4 && ReadValue<u64>(net, 0x10) != 0 && state >= 0x10000 &&
         HasMemoryAccess(state, 0x09, MemoryProt::CpuRead) && ReadValue<u8>(state, 0x08) == 0;
     if (watch.Observe(can_send ? OwnDataFingerprint() : std::nullopt, SteadyMilliseconds())) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)()>(image_base + BroadcastMemberDataOffset)();
+        GuestCast<void()>(image_base + BroadcastMemberDataOffset)();
         LOG_INFO(Debug, "Bloodborne party: the player's stats or face changed; sent its data to "
                         "the session again");
     }
