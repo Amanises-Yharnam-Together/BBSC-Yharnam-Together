@@ -11,6 +11,10 @@
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <array>
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
 #else
 #include <fstream>
 #include <sstream>
@@ -81,6 +85,49 @@ bool HostRegion(uintptr_t address, Region& found) {
     }
     const auto start = reinterpret_cast<uintptr_t>(info.BaseAddress);
     found = {start, start + info.RegionSize, prot};
+    return true;
+}
+#elif defined(__APPLE__)
+// The kernel's answer for the region at `address` (about a microsecond), kept a moment by each
+// thread: the co-op code asks about stack words in bursts (a call chain), mostly of one region.
+// Asked inside submaps: macOS keeps its own libraries from 0x180000000 on, mach_vm_region calls
+// all of that readable, holes too, and a pair of the game's numbers looks like a pointer there
+// (rig 2026-12-23: a guest crashed reading 0x180000001 while joining).
+bool HostRegion(uintptr_t address, Region& found) {
+    using Clock = std::chrono::steady_clock;
+    struct Known {
+        Region region{};
+        Clock::time_point read_at{};
+    };
+    thread_local std::array<Known, 4> known{};
+    thread_local unsigned next = 0;
+    const auto now = Clock::now();
+    for (const Known& entry : known) {
+        if (address >= entry.region.start && address < entry.region.end &&
+            now - entry.read_at < std::chrono::milliseconds{250}) {
+            found = entry.region;
+            return true;
+        }
+    }
+    mach_vm_address_t start = address;
+    mach_vm_size_t size = 0;
+    vm_region_submap_info_data_64_t info{};
+    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    natural_t depth = 64; // the innermost
+    if (mach_vm_region_recurse(mach_task_self(), &start, &size, &depth,
+                               reinterpret_cast<vm_region_recurse_info_t>(&info),
+                               &count) != KERN_SUCCESS ||
+        start > address) {
+        return false; // nothing mapped there (the answer is the next region)
+    }
+    found = {static_cast<uintptr_t>(start), static_cast<uintptr_t>(start + size),
+             ((info.protection & VM_PROT_READ) ? Read : 0) |
+                 ((info.protection & VM_PROT_WRITE) ? Write : 0) |
+                 ((info.protection & VM_PROT_EXECUTE) ? Execute : 0)};
+    if (found.prot == 0) {
+        return false;
+    }
+    known[next++ % known.size()] = {found, now};
     return true;
 }
 #else

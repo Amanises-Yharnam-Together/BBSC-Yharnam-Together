@@ -57,6 +57,7 @@
 #include "core/debugger.h"
 #include "core/emulator_settings.h"
 #include "core/file_format/psf.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/sockets.h"
 #include "core/libraries/np/np_handler.h"
 #include "core/libraries/np/np_matching2/np_matching2_signaling.h"
@@ -232,8 +233,7 @@ void ShowGuestBloodstain() {
         return;
     }
     ++tries;
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, bool, bool)>(image_base + ShowBloodstainOffset)(
-        stain, true, false);
+    GuestCast<void(u64, bool, bool)>(image_base + ShowBloodstainOffset)(stain, true, false);
     LOG_INFO(Debug,
              "Bloodborne party: showed the guest's own bloodstain ({} echoes) in the host's "
              "world on map {:#x}: marker {:#x}",
@@ -294,8 +294,7 @@ bool PS4_SYSV_ABI UpdateGuestBloodMark() {
     if (can_flag) {
         WriteValue(global, 0x1592, u8{1});
     }
-    const bool result =
-        reinterpret_cast<bool PS4_SYSV_ABI (*)()>(image_base + UpDateBloodMarkOffset)();
+    const bool result = GuestCast<bool()>(image_base + UpDateBloodMarkOffset)();
     if (can_flag) {
         WriteValue(global, 0x1592, own_world);
     }
@@ -539,9 +538,9 @@ bool MoveToRespawnPoint(bool arriving_from_trip) {
     }
     alignas(16) std::array<float, 4> position{};
     alignas(16) std::array<float, 4> rotation{};
-    using Resolve = bool PS4_SYSV_ABI (*)(u64 blocks, float* position, float* rotation, s32 point);
+    using Resolve = GuestFn<bool(u64 blocks, float* position, float* rotation, s32 point)>;
     const bool in_loaded_block =
-        point > 0 && reinterpret_cast<Resolve>(image_base + ResolveRespawnPointOffset)(
+        point > 0 && GuestCast<Resolve>(image_base + ResolveRespawnPointOffset)(
                          blocks, position.data(), rotation.data(), point);
     const DeathRespawn respawn =
         ChooseDeathRespawn(point, in_loaded_block, arriving_from_trip, reset, void_fall);
@@ -657,10 +656,9 @@ void RestoreLocalAliveState() {
 
 GhostDeathCalls MakeReviveCalls() {
     return GhostDeathCalls{
-        .is_white_ghost =
-            reinterpret_cast<bool PS4_SYSV_ABI (*)()>(image_base + IsWhiteGhostOffset),
-        .set_event_flag = reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-            image_base + PartyGhostSetEventFlagOffset),
+        .is_white_ghost = GuestCast<bool()>(image_base + IsWhiteGhostOffset),
+        .set_event_flag =
+            GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset),
         .clear_return_state =
             [] {
                 // OnEvent_4000 (0x013813D0) sets it to 4 and skips deaths while it is above 0.
@@ -670,18 +668,14 @@ GhostDeathCalls MakeReviveCalls() {
                     WriteValue(state, 0x08, s32{0});
                 }
             },
-        .request_full_recover =
-            reinterpret_cast<bool PS4_SYSV_ABI (*)()>(image_base + RequestFullRecoverOffset),
+        .request_full_recover = GuestCast<bool()>(image_base + RequestFullRecoverOffset),
         .restock_from_storage = [] { RestockFromStorage("a death"); },
         .update_blood_mark = UpdateGuestBloodMark,
-        .revive_player = reinterpret_cast<bool PS4_SYSV_ABI (*)()>(image_base + RevivePlayerOffset),
-        .revive_local_character =
-            reinterpret_cast<void PS4_SYSV_ABI (*)()>(image_base + ReviveLocalCharacterOffset),
+        .revive_player = GuestCast<bool()>(image_base + RevivePlayerOffset),
+        .revive_local_character = GuestCast<void()>(image_base + ReviveLocalCharacterOffset),
         .restore_alive_state = RestoreLocalAliveState,
-        .set_chr_type =
-            reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32, s32)>(image_base + SetChrTypeOffset),
-        .chr_reset_animation =
-            reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32)>(image_base + ChrResetAnimationOffset),
+        .set_chr_type = GuestCast<void(u64, s32, s32)>(image_base + SetChrTypeOffset),
+        .chr_reset_animation = GuestCast<void(u64, s32)>(image_base + ChrResetAnimationOffset),
         .warp_to_last_lamp = WarpGuestToLastLamp,
     };
 }
@@ -736,8 +730,7 @@ bool PS4_SYSV_ABI StayWhenTheHostLeaves(u64, const GuestRegisterSnapshot* regist
         LogGameCallChainAt("leave limit", registers->rsp);
     }
     // The leave set 4047 ("on the way out"); left set, it swallows the next leave and death.
-    reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-        image_base + PartyGhostSetEventFlagOffset)(0, 4047, false);
+    GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, 4047, false);
     // It also set the event system's load wait (+0x8D, the SetLoadWait binding 0x013358F0; the
     // timer passes the event system in rsi) for the reload skipped here, and only a new event
     // system clears it: Kaniel 2026-10-11, after a friend's game went away neither the host nor
@@ -818,9 +811,9 @@ AttackRatings ReadAttackRatings(u64 player) {
             std::span<const u8>{reinterpret_cast<const u8*>(image_base + UpdateWeaponAtkOffset),
                                 UpdatePrologue.size()},
             UpdatePrologue)) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64)>(image_base + UpdateWeaponAtkOffset)(player);
+        GuestCast<void(u64)>(image_base + UpdateWeaponAtkOffset)(player);
     }
-    const u64 player_data = reinterpret_cast<u64 PS4_SYSV_ABI (*)(u64)>(game_data_of)(player);
+    const u64 player_data = GuestCast<u64(u64)>(game_data_of)(player);
     if (player_data < 0x10000 || !HasMemoryAccess(player_data, 0x5F0, MemoryProt::CpuRead)) {
         return ratings;
     }
@@ -1184,7 +1177,7 @@ void PS4_SYSV_ABI KeepPartyMemberUp(u64, GuestRegisterSnapshot* registers) {
     }
     if (caught == DeathCatch::BossFight) {
         party_death_boss_void.store(void_fall, std::memory_order_relaxed);
-        party_death_boss_catches.fetch_add(1, std::memory_order_relaxed);
+        party_death_boss_catches.fetch_add(1, std::memory_order_release);
     } else {
         party_death_catches.fetch_add(1, std::memory_order_relaxed);
     }
@@ -1213,7 +1206,7 @@ bool PS4_SYSV_ABI SkipBossFightKill(u64, const GuestRegisterSnapshot* registers)
             DeathWasAVoidFall(CharacterInTheVoid(player),
                               ReadValue<float>(player, CharacterFadeOffset)),
             std::memory_order_relaxed);
-        party_death_boss_catches.fetch_add(1, std::memory_order_relaxed);
+        party_death_boss_catches.fetch_add(1, std::memory_order_release);
     }
     return true;
 }
@@ -1450,9 +1443,9 @@ void PoseWhenReady(PartyDeathRun& run, s64 now_ms) {
         return;
     }
     run.kneel_waiting = false;
-    using ForcePlayAnimation = void PS4_SYSV_ABI (*)(u64 unused, s32 entity, s32 animation);
-    reinterpret_cast<ForcePlayAnimation>(image_base + ForcePlayAnimationOffset)(
-        0, LocalPlayerEntity, downed_animation);
+    using ForcePlayAnimation = GuestFn<void(u64 unused, s32 entity, s32 animation)>;
+    GuestCast<ForcePlayAnimation>(image_base + ForcePlayAnimationOffset)(0, LocalPlayerEntity,
+                                                                         downed_animation);
     LOG_INFO(Debug, "Bloodborne party death: pose {} asked for {} ms into down {}",
              downed_animation, down_for, run.downed.DownId());
 }
@@ -1497,13 +1490,12 @@ void GetUp(PartyDeathRun& run, u64 data, s64 now_ms) {
     const bool stood = knelt && TakesAnimationRequest(GetLocalPlayer(), ReadGuest);
     run.kneel_waiting = false;
     if (stood) {
-        using ForcePlayAnimation = void PS4_SYSV_ABI (*)(u64 unused, s32 entity, s32 animation);
-        reinterpret_cast<ForcePlayAnimation>(image_base + ForcePlayAnimationOffset)(
-            0, LocalPlayerEntity, DownedStandAnimation);
+        using ForcePlayAnimation = GuestFn<void(u64 unused, s32 entity, s32 animation)>;
+        GuestCast<ForcePlayAnimation>(image_base + ForcePlayAnimationOffset)(0, LocalPlayerEntity,
+                                                                             DownedStandAnimation);
     }
     if (downed_animation > 0 && !stood) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32)>(image_base + ChrResetAnimationOffset)(
-            0, LocalPlayerEntity);
+        GuestCast<void(u64, s32)>(image_base + ChrResetAnimationOffset)(0, LocalPlayerEntity);
     }
     LOG_INFO(Debug, "Bloodborne party death: revived from down {} with {} HP (stood up {})",
              run.downed.DownId(), hp, stood);
@@ -1518,8 +1510,7 @@ bool KillLocalPlayer(u64 player, u64 data) {
     party_death_data.store(0); // a real death from here: the body is the game's (PartyDeathWatches)
     party_death_own_kill.store(true);
     if (killed) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64 character)>(image_base +
-                                                               KillCharacterOffset)(player);
+        GuestCast<void(u64 character)>(image_base + KillCharacterOffset)(player);
     } else {
         WriteValue(data, 0xF8, s32{0});
     }
@@ -1926,9 +1917,9 @@ void WakeAtOwnLamp(PartyDeathRun& run, const DeathTick& tick, SpectateEnd why) {
     const u64 blocks = ReadValue<u64>(image_base + LoadedBlocksPointerOffset, 0);
     alignas(16) std::array<float, 4> position{};
     alignas(16) std::array<float, 4> rotation{};
-    using Resolve = bool PS4_SYSV_ABI (*)(u64 blocks, float* position, float* rotation, s32 point);
+    using Resolve = GuestFn<bool(u64 blocks, float* position, float* rotation, s32 point)>;
     const bool in_loaded_block = point > 0 && blocks >= 0x10000 &&
-                                 reinterpret_cast<Resolve>(image_base + ResolveRespawnPointOffset)(
+                                 GuestCast<Resolve>(image_base + ResolveRespawnPointOffset)(
                                      blocks, position.data(), rotation.data(), point);
     std::string_view how = "staying put";
     switch (ChooseDeathRespawn(point, in_loaded_block, false, false, false)) {
@@ -2377,7 +2368,7 @@ void SetElementText(u64 element, const std::string& html) {
     const u64 vtable = object >= 0x10000 ? ReadValue<u64>(object, 0) : 0;
     const u64 set_text = vtable >= 0x10000 ? ReadValue<u64>(vtable, HudSetTextUtf8Slot) : 0;
     if (set_text >= 0x10000) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64, u64, const char*, bool)>(set_text)(
+        GuestCast<void(u64, u64, const char*, bool)>(set_text)(
             object, ReadValue<u64>(element, HudElementDataAt), html.c_str(), true);
     }
 }
@@ -2474,9 +2465,9 @@ void PutUtf16(std::array<char16_t, 64>& out, const std::string& text) {
     out[length] = 0;
 }
 
-using HudLookup = void PS4_SYSV_ABI (*)(void* out, u64 parent, const char* format, ...);
-using HudConstruct = void PS4_SYSV_ABI (*)(void* tag, void* path, s32, s32);
-using HudRelease = void PS4_SYSV_ABI (*)(u64 object, void* value, u64 data);
+using HudLookup = GuestFn<void(void* out, u64 parent, const char* format, ...)>;
+using HudConstruct = GuestFn<void(void* tag, void* path, s32, s32)>;
+using HudRelease = GuestFn<void(u64 object, void* value, u64 data)>;
 
 // A looked-up value the made element holds its own copy of: released before the stack goes, as the
 // game's own init does (see HudValueFate).
@@ -2487,7 +2478,7 @@ void ReleaseLookedUpValue(u8* path, u32 type) {
     u64 object = 0, data = 0;
     std::memcpy(&object, path + HudPathRefInterfaceAt, sizeof(object));
     std::memcpy(&data, path + HudPathRefObjectAt, sizeof(data));
-    reinterpret_cast<HudRelease>(ReadValue<u64>(ReadValue<u64>(object, 0), 0x18))(
+    GuestCast<HudRelease>(ReadValue<u64>(ReadValue<u64>(object, 0), 0x18))(
         object, path + HudPathRefValueAt, data);
 }
 
@@ -2496,8 +2487,7 @@ void ReleaseLookedUpValue(u8* path, u32 type) {
 bool MakeCoopPartyTags(u64 hud) {
     for (int i = 0; i < PartyListSize; ++i) {
         alignas(16) std::array<u8, HudPathRefSize> path{};
-        reinterpret_cast<HudLookup>(image_base + HudChildLookupOffset)(path.data(), hud,
-                                                                       "CoopParty%d", i);
+        GuestCast<HudLookup>(image_base + HudChildLookupOffset)(path.data(), hud, "CoopParty%d", i);
         u32 type = 0;
         std::memcpy(&type, path.data() + HudPathRefTypeAt, sizeof(type));
         if ((type & 0x8F) == 0) {
@@ -2508,8 +2498,7 @@ bool MakeCoopPartyTags(u64 hud) {
             return false;
         }
         auto* tag = new (std::align_val_t{16}) u8[HudTagSize]{};
-        reinterpret_cast<HudConstruct>(image_base + HudTagConstructorOffset)(tag, path.data(), 0,
-                                                                             0);
+        GuestCast<HudConstruct>(image_base + HudTagConstructorOffset)(tag, path.data(), 0, 0);
         native_list.tags[i] = tag;
         // The tag holds its own value.
         ReleaseLookedUpValue(path.data(), type);
@@ -2524,7 +2513,7 @@ bool MakeCoopPartyTags(u64 hud) {
 void FindListSprites(u64 hud, const char* format, NativePartyList::Sprites& sprites) {
     for (int i = 0; i < PartyListSize; ++i) {
         auto* path = new (std::align_val_t{16}) u8[HudPathRefSize]{};
-        reinterpret_cast<HudLookup>(image_base + HudChildLookupOffset)(path, hud, format, i);
+        GuestCast<HudLookup>(image_base + HudChildLookupOffset)(path, hud, format, i);
         u32 type = 0;
         std::memcpy(&type, path + HudPathRefTypeAt, sizeof(type));
         const bool found = (type & 0x8F) != 0;
@@ -2546,7 +2535,7 @@ void FindListSprites(u64 hud, const char* format, NativePartyList::Sprites& spri
 // sprites are; none without it.
 std::pair<u64, u64> FindHudSprite(u64 hud, const char* name) {
     auto* path = new (std::align_val_t{16}) u8[HudPathRefSize]{};
-    reinterpret_cast<HudLookup>(image_base + HudChildLookupOffset)(path, hud, name);
+    GuestCast<HudLookup>(image_base + HudChildLookupOffset)(path, hud, name);
     u32 type = 0;
     std::memcpy(&type, path + HudPathRefTypeAt, sizeof(type));
     const bool found = (type & 0x8F) != 0;
@@ -2567,7 +2556,7 @@ void FindListTexts(u64 hud, const char* format,
                    std::array<std::array<u8*, 2>, PartyListSize>& texts, int which) {
     for (int i = 0; i < PartyListSize; ++i) {
         auto* path = new (std::align_val_t{16}) u8[HudPathRefSize]{};
-        reinterpret_cast<HudLookup>(image_base + HudChildLookupOffset)(path, hud, format, i);
+        GuestCast<HudLookup>(image_base + HudChildLookupOffset)(path, hud, format, i);
         u32 type = 0;
         std::memcpy(&type, path + HudPathRefTypeAt, sizeof(type));
         if ((type & 0x8F) == 0) {
@@ -2589,8 +2578,7 @@ void SetPathText(const u8* path, const std::string& text) {
     const u64 vtable = object >= 0x10000 ? ReadValue<u64>(object, 0) : 0;
     const u64 set_text = vtable >= 0x10000 ? ReadValue<u64>(vtable, HudSetTextUtf8Slot) : 0;
     if (set_text >= 0x10000) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64, u64, const char*, bool)>(set_text)(
-            object, data, text.c_str(), false);
+        GuestCast<void(u64, u64, const char*, bool)>(set_text)(object, data, text.c_str(), false);
     }
 }
 
@@ -2620,13 +2608,12 @@ std::atomic<s64> native_supplies_shown_ms{-1'000'000};
 // The interact prompt (CoopPrompt), when the HUD has one.
 void MakeCoopPrompt(u64 hud) {
     alignas(16) std::array<u8, HudPathRefSize> path{};
-    reinterpret_cast<HudLookup>(image_base + HudChildLookupOffset)(path.data(), hud, "CoopPrompt");
+    GuestCast<HudLookup>(image_base + HudChildLookupOffset)(path.data(), hud, "CoopPrompt");
     u32 type = 0;
     std::memcpy(&type, path.data() + HudPathRefTypeAt, sizeof(type));
     if ((type & 0x8F) != 0) {
         auto* prompt = new (std::align_val_t{16}) u8[HudPromptSize]{};
-        reinterpret_cast<HudConstruct>(image_base + HudPromptConstructorOffset)(prompt, path.data(),
-                                                                                0, 0);
+        GuestCast<HudConstruct>(image_base + HudPromptConstructorOffset)(prompt, path.data(), 0, 0);
         native_list.prompt = prompt;
     }
     LOG_INFO(Debug, "Bloodborne party HUD: the party prompt is the HUD's own: {}",
@@ -2681,7 +2668,7 @@ void UpdatePartyPrompt(const PartyPanel& panel, float frame_time) {
     PutUtf16(native_list.prompt_text, prompt.text);
     WritePromptData(native_list.prompt_data, string, prompt,
                     reinterpret_cast<u64>(native_list.prompt_text.data()), prompt.text.size());
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u8*, u8*, float)>(image_base + HudPromptUpdateOffset)(
+    GuestCast<void(u8*, u8*, float)>(image_base + HudPromptUpdateOffset)(
         native_list.prompt, native_list.prompt_data.data(), frame_time);
     if (prompt.shown) {
         native_prompt_shown_ms.store(SteadyMilliseconds(), std::memory_order_relaxed);
@@ -2697,8 +2684,7 @@ void ShowListSprite(const NativePartyList::Sprites& sprites, std::array<u32, Par
     }
     frames[index] = frame;
     const u64 goto_frame = ReadValue<u64>(ReadValue<u64>(object, 0), HudGotoFrameSlot);
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, u64, u32, bool)>(goto_frame)(object, value, frame,
-                                                                             true);
+    GuestCast<void(u64, u64, u32, bool)>(goto_frame)(object, value, frame, true);
 }
 
 // The yellow YOU ARE DOWN banner (CoopDownedBanner): its banner while the player is newly down,
@@ -2715,8 +2701,7 @@ void UpdateDownedBanner() {
     }
     native_list.downed_banner_frame = frame;
     const u64 goto_frame = ReadValue<u64>(ReadValue<u64>(object, 0), HudGotoFrameSlot);
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, u64, u32, bool)>(goto_frame)(object, value, frame,
-                                                                             true);
+    GuestCast<void(u64, u64, u32, bool)>(goto_frame)(object, value, frame, true);
 }
 
 // The list slot's icon, portrait and badge (PartyListArtFor).
@@ -2758,8 +2743,8 @@ void PS4_SYSV_ABI UpdatePartyList(u64, const GuestRegisterSnapshot* registers) {
         // The game's strings are not made yet: the tags stay hidden (they start shown, with the
         // sprite's own placeholder words).
         for (int i = 0; i < PartyListSize; ++i) {
-            reinterpret_cast<void PS4_SYSV_ABI (*)(u8*, bool)>(image_base + HudSetVisibleOffset)(
-                native_list.tags[i], false);
+            GuestCast<void(u8*, bool)>(image_base + HudSetVisibleOffset)(native_list.tags[i],
+                                                                         false);
             ShowListArt(i, PartyListArt{});
         }
         return;
@@ -2767,7 +2752,7 @@ void PS4_SYSV_ABI UpdatePartyList(u64, const GuestRegisterSnapshot* registers) {
     PartyPanel panel;
     ReadPartyPanel(panel);
     const auto entries = PartyListEntries(panel);
-    using Update = void PS4_SYSV_ABI (*)(u8* tag, u8* data, float frame_time);
+    using Update = GuestFn<void(u8 * tag, u8 * data, float frame_time)>;
     bool shown = false;
     for (int i = 0; i < PartyListSize; ++i) {
         PutUtf16(native_list.roles[i], entries[i].role);
@@ -2776,8 +2761,8 @@ void PS4_SYSV_ABI UpdatePartyList(u64, const GuestRegisterSnapshot* registers) {
         WriteTagData(native_list.data[i], game, entries[i], x, y,
                      reinterpret_cast<u64>(native_list.roles[i].data()),
                      reinterpret_cast<u64>(native_list.names[i].data()));
-        reinterpret_cast<Update>(image_base + HudTagUpdateOffset)(
-            native_list.tags[i], native_list.data[i].data(), frame_time);
+        GuestCast<Update>(image_base + HudTagUpdateOffset)(native_list.tags[i],
+                                                           native_list.data[i].data(), frame_time);
         if (entries[i].visible) {
             SetElementText(reinterpret_cast<u64>(native_list.tags[i]) + HudTagNameLineAt,
                            entries[i].name_line);
@@ -2928,7 +2913,7 @@ void FilterPartyDeathPad(std::uint32_t& buttons, std::array<std::uint8_t, 4>& st
     const u32 before = party_pad_buttons.exchange(buttons, std::memory_order_relaxed);
     if (AttackPressed(before, buttons)) {
         party_attack_heavy.store(HeavyAttackPressed(before, buttons), std::memory_order_relaxed);
-        party_attack_presses.fetch_add(1, std::memory_order_relaxed);
+        party_attack_presses.fetch_add(1, std::memory_order_release);
     }
     if (!party_death_down.load(std::memory_order_relaxed)) {
         party_lock_release_ms.store(-1, std::memory_order_relaxed);

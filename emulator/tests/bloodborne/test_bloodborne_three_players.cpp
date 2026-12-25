@@ -171,6 +171,17 @@ TEST(BloodborneThreePlayers, APartyHostsSessionNeverStaysClosedToJoiners) {
     EXPECT_FALSE(ReopensClosedSession(true, 0, 1)) << "not hosting";
 }
 
+// The session keeps its host's id apart and the game lists every member, so a guest's "members
+// other than the host" are itself and the other guests: its own entry is the one that makes the
+// host's character (rig 2026-12-23: re-created as "?" when only the guest's own name was found).
+TEST(BloodborneThreePlayers, AGuestsOwnEntryStandsForTheHost) {
+    EXPECT_EQ(PlayerBehindMember("guest", "guest", "host"), "host");
+    EXPECT_EQ(PlayerBehindMember("guest2", "guest", "host"), "guest2");
+    EXPECT_EQ(PlayerBehindMember("guest", "host", "host"), "guest") << "in the host's game";
+    EXPECT_EQ(PlayerBehindMember("guest", "guest", ""), "") << "no host known yet";
+    EXPECT_EQ(PlayerBehindMember("", "", "host"), "") << "not signed in";
+}
+
 // Session members are game objects; the boards know members by online id. The member's identity
 // object holds its online id, NUL-terminated.
 TEST(BloodborneThreePlayers, ASessionMemberIsFoundByItsOnlineId) {

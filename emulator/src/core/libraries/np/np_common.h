@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/types.h"
+#include "core/guest_call.h"
 #include "core/libraries/kernel/threads/pthread.h"
 #include "core/libraries/np/np_types.h"
 
@@ -20,7 +21,7 @@ struct OrbisNpFreeKernelMemoryArgs {
 };
 
 using NpThreadEntry = void* PS4_SYSV_ABI (*)(void*);
-using OrbisNpCalloutHandler = void PS4_SYSV_ABI (*)(u64);
+using OrbisNpCalloutHandler = Core::GuestFn<void(u64)>;
 
 struct OrbisNpCalloutEntry {
     OrbisNpCalloutEntry* next;

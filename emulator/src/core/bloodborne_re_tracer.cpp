@@ -55,6 +55,7 @@
 #include "core/debugger.h"
 #include "core/emulator_settings.h"
 #include "core/file_format/psf.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/sockets.h"
 #include "core/libraries/np/np_handler.h"
 #include "core/libraries/np/np_matching2/np_matching2_signaling.h"
@@ -397,7 +398,7 @@ void WriteCharacterWarp(std::ostream& out, const TraceSite& site,
                         const GuestRegisterSnapshot& registers) {
     out << ",\"character_warp\":{";
     out << "\"operation\":\"" << site.name << "\"";
-    const u64 return_address = ReadValue<u64>(registers.rsp, 0);
+    const u64 return_address = GuestReturnAddress(ReadValue<u64>(registers.rsp, 0));
     out << ",\"return_address\":";
     WriteHex(out, return_address);
     if (return_address >= image_base &&
@@ -873,7 +874,7 @@ void WriteGoodsActionSubmit(std::ostream& out, const GuestRegisterSnapshot& regi
 
 void WriteGoodsParamLookup(std::ostream& out, const GuestRegisterSnapshot& registers) {
     const s32 goods_id = static_cast<s32>(registers.rsi);
-    const u64 return_address = ReadValue<u64>(registers.rsp, 0);
+    const u64 return_address = GuestReturnAddress(ReadValue<u64>(registers.rsp, 0));
     out << ",\"goods_lookup\":{";
     out << "\"goods_id\":" << goods_id;
     out << ",\"sos_area\":" << observed_sos_area.load(std::memory_order_relaxed);
@@ -1371,7 +1372,7 @@ void PS4_SYSV_ABI TraceEntry(u64 tag, const GuestRegisterSnapshot* registers) {
         return;
     }
     if (site.offset == CharacterWarpSetOrCopyFloorOffset) {
-        const u64 return_address = ReadValue<u64>(registers->rsp, 0);
+        const u64 return_address = GuestReturnAddress(ReadValue<u64>(registers->rsp, 0));
         if (return_address >= image_base) {
             const u64 return_offset = return_address - image_base;
             if (std::ranges::contains(BackgroundFloorCopyReturnOffsets, return_offset)) {
@@ -1502,7 +1503,7 @@ void PS4_SYSV_ABI TraceEntry(u64 tag, const GuestRegisterSnapshot* registers) {
         case TraceKind::MatchingSignal:
             break;
         case TraceKind::MatchingLeaveDecision: {
-            const u64 return_address = ReadValue<u64>(registers->rsp, 0);
+            const u64 return_address = GuestReturnAddress(ReadValue<u64>(registers->rsp, 0));
             const u64 reload_state =
                 ReadValue<u64>(image_base + SummonSessionRulesPointerOffset, 0);
             capture_file << ",\"matching_leave_decision\":{";

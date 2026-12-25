@@ -4,6 +4,7 @@
 // The rig's autoplay: its script verbs, census and pad. Split from bloodborne_re.cpp; the
 // shared declarations are in bloodborne_re_internal.h.
 
+#include "common/parse_float.h"
 #include "core/bloodborne_compass.h"
 #include "core/bloodborne_crash_dump.h"
 #include "core/bloodborne_duel.h"
@@ -13,6 +14,7 @@
 #include "core/bloodborne_re_internal.h"
 #include "core/bloodborne_trade.h"
 #include "core/bloodborne_write_watch.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/server_link.h"
 
 #include <algorithm>
@@ -398,7 +400,7 @@ struct AutoplayStep {
         const std::string_view text = Arg(index);
         double value = fallback;
         if (!text.empty()) {
-            std::from_chars(text.data(), text.data() + text.size(), value);
+            Common::ParseFloat(text.data(), text.data() + text.size(), value);
         }
         return value;
     }
@@ -620,8 +622,8 @@ bool AutoplayHurtOrKill(const AutoplayStep& step) {
     // against its prologue first.
     if (verb == "kill" && IsCharacter(found->character, "autoplay kill") &&
         Coop::KillCharacterCallable()) {
-        using Kill = void PS4_SYSV_ABI (*)(u64 character);
-        reinterpret_cast<Kill>(image_base + KillCharacterOffset)(found->character);
+        using Kill = GuestFn<void(u64 character)>;
+        GuestCast<Kill>(image_base + KillCharacterOffset)(found->character);
     } else {
         WriteValue(found->data, 0xF8, target_hp);
         // It stands for this player's hits (see own_damage), which the HP board shares.
@@ -1125,8 +1127,8 @@ bool AutoplayPressOrStick(const AutoplayStep& step) {
 }
 
 bool AutoplaySetFlag(const AutoplayStep& step) {
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
-    reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
+    GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(
         0, static_cast<s32>(step.Number(0, 0)), step.Number(1, 1) != 0);
     return true;
 }
@@ -1140,8 +1142,8 @@ bool AutoplayLightLamp(const AutoplayStep& step) {
         step.failure = "not a lamp's active flag";
         return false;
     }
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
-    reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
+    GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
     const std::array lamps{*lamp};
     ListLamps(lamps);
     return true;
@@ -1390,7 +1392,7 @@ bool AutoplayQuitTitle(const AutoplayStep& step) {
         step.failure = "the game's quit is not where 1.09 has it";
         return false;
     }
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64)>(at)(0);
+    GuestCast<void(u64)>(at)(0);
     LOG_INFO(Debug, "Bloodborne autoplay: quit to the title (the System menu's Exit Game)");
     return true;
 }
@@ -1515,8 +1517,8 @@ bool AutoplayAddEffect(const AutoplayStep& step) {
         return false;
     }
     const s32 effect = static_cast<s32>(step.Number(0, 0));
-    reinterpret_cast<AddSpEffectFn>(image_base + AddSpEffectOffset)(
-        player, effect, player, 0, 1, 0, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0);
+    GuestCast<AddSpEffectFn>(image_base + AddSpEffectOffset)(player, effect, player, 0, 1, 0, 1.0f,
+                                                             1.0f, 1.0f, 1.0f, 1.0f, 0);
     LOG_INFO(Debug, "Bloodborne autoplay add-effect: {}", effect);
     return true;
 }
@@ -2001,7 +2003,8 @@ bool AutoplayExpectCompass(const AutoplayStep& step) {
               : view.why;
     const double bearing = step.Number(0, 0.0), metres = step.Number(1, 0.0);
     // Kaniel 2026-10-17: a last word "down" or "dead" wants the marker in that state.
-    const std::string_view last = step.command.args.empty() ? "" : step.command.args.back();
+    const std::string_view last =
+        step.command.args.empty() ? std::string_view{} : step.command.args.back();
     const bool wants_state = last == "down" || last == "dead";
     const int state = static_cast<int>(last == "down" ? Vital::Down : Vital::Dead);
     const auto number = [&](size_t index, double fallback) {
@@ -2475,8 +2478,7 @@ bool AutoplayTalkGesture(const AutoplayStep& step) {
         step.failure = "no slot for the gesture";
         return false;
     }
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32, bool)>(
-        image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
+    GuestCast<void(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
     LOG_INFO(Debug, "Bloodborne autoplay: talk gave gesture {} (flag {}); learned: {}", gesture,
              flag, LearnedGesturesText());
     return true;

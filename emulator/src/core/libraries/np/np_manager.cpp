@@ -12,6 +12,7 @@
 #include "common/elf_info.h"
 #include "common/logging/log.h"
 #include "core/emulator_settings.h"
+#include "core/guest_call.h"
 #include "core/libraries/error_codes.h"
 #include "core/libraries/kernel/process.h"
 #include "core/libraries/libs.h"
@@ -1067,10 +1068,10 @@ s32 PS4_SYSV_ABI sceNpUnregisterStateCallbackForToolkit() {
 
 // shadNet has no live game-presence or PS Plus event source, so registered callbacks are
 // stored but never invoked
-using OrbisNpGamePresenceCallback = PS4_SYSV_ABI void (*)(const OrbisNpOnlineId* online_id,
-                                                          void* userdata);
-using OrbisNpPlusEventCallback = PS4_SYSV_ABI void (*)(
-    Libraries::UserService::OrbisUserServiceUserId user_id, s32 event, void* userdata);
+using OrbisNpGamePresenceCallback =
+    Core::GuestFn<void(const OrbisNpOnlineId* online_id, void* userdata)>;
+using OrbisNpPlusEventCallback = Core::GuestFn<void(
+    Libraries::UserService::OrbisUserServiceUserId user_id, s32 event, void* userdata)>;
 
 static std::mutex g_presence_plus_mutex;
 

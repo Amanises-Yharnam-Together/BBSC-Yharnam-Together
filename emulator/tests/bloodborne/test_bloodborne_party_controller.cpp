@@ -1498,7 +1498,7 @@ void FakeRestockFromStorage() {
     revive_calls.push_back("RestockFromStorage");
 }
 
-constexpr GhostDeathCalls FakeCalls{
+const GhostDeathCalls FakeCalls{
     .is_white_ghost = FakeIsWhiteGhost,
     .set_event_flag = FakeSetEventFlag,
     .clear_return_state = FakeClearReturnState,
@@ -1598,7 +1598,7 @@ void FakeSnapCamera() {
     placement_calls.push_back("SnapCamera");
 }
 
-constexpr PlacementCalls FakePlacement{
+const PlacementCalls FakePlacement{
     .teleport = FakeTeleport,
     .snap_position = FakeSnapPosition,
     .set_rotation = FakeSetRotation,

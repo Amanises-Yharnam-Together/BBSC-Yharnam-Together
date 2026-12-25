@@ -57,6 +57,7 @@
 #include "core/debugger.h"
 #include "core/emulator_settings.h"
 #include "core/file_format/psf.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/sockets.h"
 #include "core/libraries/np/np_handler.h"
 #include "core/libraries/np/np_matching2/np_matching2_signaling.h"
@@ -337,9 +338,9 @@ void TickGuestLampTrip() {
     }
     if (guest_lamp_touch_at && now >= *guest_lamp_touch_at) {
         guest_lamp_touch_at.reset();
-        using ForcePlayAnimation = bool PS4_SYSV_ABI (*)(u64 unused, s32 entity, s32 animation);
-        reinterpret_cast<ForcePlayAnimation>(image_base + ForcePlayAnimationOffset)(
-            0, LocalPlayerEntity, LampTouchAnimation);
+        using ForcePlayAnimation = GuestFn<bool(u64 unused, s32 entity, s32 animation)>;
+        GuestCast<ForcePlayAnimation>(image_base + ForcePlayAnimationOffset)(0, LocalPlayerEntity,
+                                                                             LampTouchAnimation);
     }
     if (guest_lamp_trip_at && now >= *guest_lamp_trip_at) {
         guest_lamp_trip_at.reset();
@@ -896,8 +897,7 @@ void HideCharactersAgain() {
     for (const u64 character : hidden_characters) {
         if (current.contains(character) && IsCharacter(character, "HideCharactersAgain") &&
             !IsCharacterDisabled(character)) {
-            reinterpret_cast<void PS4_SYSV_ABI (*)(u64, bool)>(
-                image_base + SetCharacterDisabledOffset)(character, true);
+            GuestCast<void(u64, bool)>(image_base + SetCharacterDisabledOffset)(character, true);
             ++hidden;
         }
     }
@@ -928,8 +928,8 @@ bool RestockFromStorage(std::string_view why) {
         starts_with(RestockItemClampOffset, RestockItemClampPrologue) &&
         starts_with(RestockFromStorageOffset, std::span<const u8>{StandardR15Prologue.data(), 6});
     if (found) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)()>(image_base + RestockItemClampOffset)();
-        reinterpret_cast<void PS4_SYSV_ABI (*)()>(image_base + RestockFromStorageOffset)();
+        GuestCast<void()>(image_base + RestockItemClampOffset)();
+        GuestCast<void()>(image_base + RestockFromStorageOffset)();
     }
     LOG_INFO(Debug, "Bloodborne restock from storage after {}: {}", why,
              found ? "done" : "functions not found");
@@ -948,20 +948,13 @@ void RefreshWorldAtLamp(s32 lamp, s32 players) {
     const LampRestCalls calls{
         .request_full_recover =
             [] {
-                reinterpret_cast<bool PS4_SYSV_ABI (*)()>(image_base + RequestFullRecoverOffset)();
+                GuestCast<bool()>(image_base + RequestFullRecoverOffset)();
                 if (const u64 player = GetLocalPlayer(); IsCharacter(player, "BonfireRegene")) {
-                    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32)>(
-                        image_base + BonfireRegeneOffset)(player, 0);
+                    GuestCast<void(u64, s32)>(image_base + BonfireRegeneOffset)(player, 0);
                 }
             },
-        .clamp_restock_item =
-            [] {
-                reinterpret_cast<void PS4_SYSV_ABI (*)()>(image_base + RestockItemClampOffset)();
-            },
-        .restock_from_storage =
-            [] {
-                reinterpret_cast<void PS4_SYSV_ABI (*)()>(image_base + RestockFromStorageOffset)();
-            },
+        .clamp_restock_item = [] { GuestCast<void()>(image_base + RestockItemClampOffset)(); },
+        .restock_from_storage = [] { GuestCast<void()>(image_base + RestockFromStorageOffset)(); },
         .request_world_respawn =
             [] {
                 const u64 world = ReadValue<u64>(image_base + CandidateLocalStatePointerOffset, 0);
@@ -1123,9 +1116,9 @@ void TickLampRest() {
     SampleLivingCharacters();
     if (lamp_touch_animation_at && std::chrono::steady_clock::now() >= *lamp_touch_animation_at) {
         lamp_touch_animation_at.reset();
-        using ForcePlayAnimation = bool PS4_SYSV_ABI (*)(u64 unused, s32 entity, s32 animation);
-        const bool played = reinterpret_cast<ForcePlayAnimation>(
-            image_base + ForcePlayAnimationOffset)(0, LocalPlayerEntity, LampTouchAnimation);
+        using ForcePlayAnimation = GuestFn<bool(u64 unused, s32 entity, s32 animation)>;
+        const bool played = GuestCast<ForcePlayAnimation>(image_base + ForcePlayAnimationOffset)(
+            0, LocalPlayerEntity, LampTouchAnimation);
         LOG_INFO(Debug, "Bloodborne lamp touch animation {} played={}", LampTouchAnimation, played);
     }
     const bool in_party_session = InPartySession();
@@ -1259,7 +1252,7 @@ void LogGameCallChainAt(const char* what, u64 rsp) {
         if (!HasMemoryAccess(address, 8, MemoryProt::CpuRead)) {
             break;
         }
-        words.push_back(*reinterpret_cast<const u64*>(address));
+        words.push_back(GuestReturnAddress(*reinterpret_cast<const u64*>(address)));
     }
     LOG_INFO(Debug, "Bloodborne {} from the game:{}", what,
              FormatGameAddresses(words, image_base, MemoryPatcher::g_eboot_image_size, 24));
@@ -1270,7 +1263,7 @@ void LogGameCallChainAt(const char* what, u64 rsp) {
 namespace {
 
 bool PS4_SYSV_ABI KeepSessionAfterTrip(u64, const GuestRegisterSnapshot* registers) {
-    const u64 return_address = ReadValue<u64>(registers->rsp, 0);
+    const u64 return_address = GuestReturnAddress(ReadValue<u64>(registers->rsp, 0));
     if (!PartyTripActive() && InPartySession() && return_address >= image_base &&
         IsWorldReloadLeaveSession(return_address - image_base)) {
         // The world load's leave with no StopRequest before it (a guest at the Cathedral Ward
@@ -1294,7 +1287,7 @@ bool PS4_SYSV_ABI KeepSessionAfterTrip(u64, const GuestRegisterSnapshot* registe
         }
         return false;
     }
-    const u64 caller = ReadValue<u64>(registers->rsp, 0);
+    const u64 caller = GuestReturnAddress(ReadValue<u64>(registers->rsp, 0));
     LOG_INFO(Debug, "Bloodborne party trip: skipped LeaveSession from {:#x} map={:#x}",
              caller >= image_base ? caller - image_base : caller, CurrentPlace().map);
     return true;
@@ -1363,14 +1356,14 @@ bool PlaceCharacterAt(u64 character, const std::array<float, 4>& position,
     if (teleport < 0x10000) {
         return false;
     }
-    using Teleport = void PS4_SYSV_ABI (*)(u64, const float*, const float*, s32);
-    using SnapPosition = void PS4_SYSV_ABI (*)(u64, const float*);
-    using ResetFollow = void PS4_SYSV_ABI (*)(u64, bool);
+    using Teleport = GuestFn<void(u64, const float*, const float*, s32)>;
+    using SnapPosition = GuestFn<void(u64, const float*)>;
+    using ResetFollow = GuestFn<void(u64, bool)>;
     const PlacementCalls calls{
-        .teleport = reinterpret_cast<Teleport>(teleport),
-        .snap_position = reinterpret_cast<SnapPosition>(image_base + SnapCharacterPositionOffset),
+        .teleport = GuestCast<Teleport>(teleport),
+        .snap_position = GuestCast<SnapPosition>(image_base + SnapCharacterPositionOffset),
         .set_rotation = SetCharacterRotation,
-        .reset_follow = reinterpret_cast<ResetFollow>(image_base + ResetCharacterFollowOffset),
+        .reset_follow = GuestCast<ResetFollow>(image_base + ResetCharacterFollowOffset),
         .snap_camera = snap_camera ? SnapCamera : +[] {},
     };
     alignas(16) const std::array<float, 4> at = position;
@@ -1590,8 +1583,8 @@ void GiveEncounterInsight(bool in_session) {
     static std::chrono::steady_clock::time_point last_point{};
     for (const EncounterInsight& boss :
          watch.Tick(IsPartyGuestRole(), in_session, [](s32 flag) { return EventFlagOn(flag); })) {
-        reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-            image_base + PartyGhostSetEventFlagOffset)(0, boss.once_flag, true);
+        GuestCast<bool(u64, s32, bool)>(image_base +
+                                        PartyGhostSetEventFlagOffset)(0, boss.once_flag, true);
         points_due += boss.amount;
         LOG_INFO(Debug, "Bloodborne party: boss of {} down; {} insight for finding it (flag {})",
                  boss.kill_event, boss.amount, boss.once_flag);
@@ -1604,8 +1597,8 @@ void GiveEncounterInsight(bool in_session) {
     if (!HasVirtual(player, CharacterAddSpEffectSlot, AddSpEffectOffset, "insight AddSpEffect")) {
         return;
     }
-    reinterpret_cast<AddSpEffectFn>(image_base + AddSpEffectOffset)(
-        player, InsightPointEffect, player, 0, 1, 0, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0);
+    GuestCast<AddSpEffectFn>(image_base + AddSpEffectOffset)(player, InsightPointEffect, player, 0,
+                                                             1, 0, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0);
     last_point = now;
     --points_due;
 }
@@ -1631,8 +1624,8 @@ void RecheckShopLinesOnce(u32 map) {
     int cleared = 0;
     for (const s32 flag : ShopLineFlags()) {
         if (EventFlagOn(flag)) {
-            reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-                image_base + PartyGhostSetEventFlagOffset)(0, flag, false);
+            GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, flag,
+                                                                                       false);
             ++cleared;
         }
     }
@@ -1773,7 +1766,7 @@ void KeepGuestLampsLit() {
     const std::vector<s32> team = TeamWorldFlagsOnForGuest();
     const std::vector<s32> relight = LampsToRelight(kept, team, EventFlagOn);
     if (!relight.empty()) {
-        using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+        using SetFlag = GuestFn<void(u64, s32, bool)>;
         std::vector<s32> lamps;
         std::string named;
         for (const s32 flag : relight) {
@@ -1781,7 +1774,7 @@ void KeepGuestLampsLit() {
                 std::scoped_lock lock{relit_lamps_mutex};
                 relit_lamps.insert(flag);
             }
-            reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
+            GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
             lamps.push_back(*LampOfActiveFlag(flag));
             named += fmt::format(" {}", flag);
         }
@@ -1810,8 +1803,8 @@ void KeepHeadstoneFlagsOwn() {
         if (EventFlagOn(headstone.flag) == lit) {
             continue;
         }
-        reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-            image_base + PartyGhostSetEventFlagOffset)(0, headstone.flag, lit);
+        GuestCast<bool(u64, s32, bool)>(image_base +
+                                        PartyGhostSetEventFlagOffset)(0, headstone.flag, lit);
         LOG_INFO(Debug, "Bloodborne party: headstone flag {} {}: this player's lamps",
                  headstone.flag, lit ? "set" : "cleared");
     }
@@ -1828,8 +1821,8 @@ void ClearDollLevelUpFlagAfterHerBlessing() {
                     playing && EventFlagOn(DollBlessingFlag), steps_on)) {
         return;
     }
-    reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-        image_base + PartyGhostSetEventFlagOffset)(0, DollLevelUpFlag, false);
+    GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, DollLevelUpFlag,
+                                                                               false);
     LOG_INFO(Debug, "Bloodborne party: the Doll's level-up flag {} cleared, her blessing over",
              DollLevelUpFlag);
 }
@@ -1843,8 +1836,8 @@ void EndDollBlessingWhenSheIsHit() {
     if (!hit.Tick(playing, blessing_on, blessing_on ? DollHp() : std::nullopt)) {
         return;
     }
-    reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-        image_base + PartyGhostSetEventFlagOffset)(0, DollBlessingFlag, false);
+    GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, DollBlessingFlag,
+                                                                               false);
     LOG_INFO(Debug, "Bloodborne party: the Doll was hit during her blessing; flag {} cleared",
              DollBlessingFlag);
 }
@@ -1865,8 +1858,8 @@ void KeepDollGiveFlagOwn() {
     if (!fix) {
         return;
     }
-    reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-        image_base + PartyGhostSetEventFlagOffset)(0, DollGiveFlag, *fix);
+    GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, DollGiveFlag,
+                                                                               *fix);
     LOG_INFO(Debug, "Bloodborne party: the Doll's \"Give\" flag {} {}: this player {} the ornament",
              DollGiveFlag, *fix ? "set" : "cleared", holds ? "holds" : "has no");
 }
@@ -1892,7 +1885,7 @@ void KeepImpurityBonus(bool in_session) {
         if (!HasVirtual(player, CharacterAddSpEffectSlot, AddSpEffectOffset, "Impurity bonus")) {
             return;
         }
-        reinterpret_cast<AddSpEffectFn>(image_base + AddSpEffectOffset)(
+        GuestCast<AddSpEffectFn>(image_base + AddSpEffectOffset)(
             player, ImpurityHpEffect, player, 0, 1, 0, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0);
         added = true;
         LOG_INFO(Debug, "Bloodborne party: Impurity rune worn in the party; HP bonus {} on",
@@ -1922,8 +1915,8 @@ void KeepHeldItemFlagsOwn() {
         if (!fix) {
             continue;
         }
-        reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-            image_base + PartyGhostSetEventFlagOffset)(0, held.flag, *fix);
+        GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, held.flag,
+                                                                                   *fix);
         LOG_INFO(Debug, "Bloodborne party: held-item flag {} {}: this player {} goods {}",
                  held.flag, *fix ? "set" : "cleared", holds ? "holds" : "has no", held.goods);
     }
@@ -1951,8 +1944,8 @@ void KeepGestureFlagsOwn() {
         if (!fix) {
             continue;
         }
-        reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-            image_base + PartyGhostSetEventFlagOffset)(0, given.flag, *fix);
+        GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, given.flag,
+                                                                                   *fix);
         LOG_INFO(Debug,
                  "Bloodborne party: gesture flag {} cleared: this player has not learned gesture "
                  "{}",
@@ -1977,8 +1970,8 @@ void KeepGiftTalkFlagsOwn() {
         if (!fix) {
             continue;
         }
-        reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-            image_base + PartyGhostSetEventFlagOffset)(0, talk.flag, *fix);
+        GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, talk.flag,
+                                                                                   *fix);
         LOG_INFO(Debug, "Bloodborne party: gift talk flag {} cleared: this player has no goods {}",
                  talk.flag, talk.goods);
     }
@@ -2015,8 +2008,8 @@ void KeepOwnedWeaponFlagsOwn() {
         if (!fix) {
             continue;
         }
-        reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-            image_base + PartyGhostSetEventFlagOffset)(0, owned.flag, *fix);
+        GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, owned.flag,
+                                                                                   *fix);
         if (*fix || !recheck) {
             LOG_INFO(Debug, "Bloodborne party: owned-weapon flag {} {}: this player {} {}",
                      owned.flag, *fix ? "set" : "cleared", *fix ? "holds" : "has no", owned.weapon);
@@ -2062,8 +2055,8 @@ void KeepShopStockOwn() {
         if (!fix) {
             continue;
         }
-        reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-            image_base + PartyGhostSetEventFlagOffset)(0, stock.flag, *fix);
+        GuestCast<GuestFn<bool(u64, s32, bool)>>(image_base +
+                                                 PartyGhostSetEventFlagOffset)(0, stock.flag, *fix);
         ++cleared;
     }
     std::ofstream{marker} << "rechecked" << std::endl;
@@ -2214,8 +2207,8 @@ void TickPlayersOnThisMap() {
                             dream_visited, in_session && EventFlagOn(12410900))) {
         if (!EventFlagOn(flag)) {
             // Set while in the session, so the guest's world keeps it (KeepWorldChanges).
-            reinterpret_cast<bool PS4_SYSV_ABI (*)(u64, s32, bool)>(
-                image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
+            GuestCast<bool(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, flag,
+                                                                                       true);
             LOG_INFO(Debug, "Bloodborne party: guest out in the world; set Dream flag {}", flag);
         }
     }
@@ -2312,8 +2305,8 @@ void TickPlayersOnThisMap() {
     if (act == UnnamedRecreateHold::Act::GoUnnamed) {
         LOG_WARNING(Debug,
                     "Bloodborne party trip: a member still has no name {} ms after the "
-                    "trip's re-create was due: re-created as unknown",
-                    UnnamedRecreateWaitMs);
+                    "trip's re-create was due: re-created as unknown ({}; looked for: {})",
+                    UnnamedRecreateWaitMs, DescribeSessionMembers(), fmt::join(online_ids, ", "));
     }
     if (!plan.now.empty()) {
         std::vector<u64> now;
@@ -2411,7 +2404,7 @@ bool PS4_SYSV_ABI LogMemberLeave(u64, const GuestRegisterSnapshot* registers) {
     if (!party_controller) {
         return false;
     }
-    const u64 caller = ReadValue<u64>(registers->rsp, 0);
+    const u64 caller = GuestReturnAddress(ReadValue<u64>(registers->rsp, 0));
     const u64 session = ReadValue<u64>(image_base + SessionManagerPointerOffset, 0);
     const bool self = session >= 0x10000 && registers->rsi >= 0x10000 &&
                       ReadValue<u64>(registers->rsi, 0) == ReadValue<u64>(session, 0xD0);
@@ -2427,7 +2420,7 @@ bool PS4_SYSV_ABI LogMemberLeave(u64, const GuestRegisterSnapshot* registers) {
 // CSMultiPlayMan StopRequest (0x01ED07A0): a phantom's stage transition calls it (0x013CDEF6)
 // before LeaveSession, which takes the guest out of the room. Skipped during a party trip.
 bool PS4_SYSV_ABI KeepMatchingDuringTrip(u64, const GuestRegisterSnapshot* registers) {
-    const u64 return_address = ReadValue<u64>(registers->rsp, 0);
+    const u64 return_address = GuestReturnAddress(ReadValue<u64>(registers->rsp, 0));
     if (return_address >= image_base &&
         StartsTripOnWorldReload(return_address - image_base, PartyTripActive(), InPartySession())) {
         // A time-of-day cutscene's reload: a trip, so the session and its LeaveSession are kept;
@@ -2460,7 +2453,7 @@ bool PS4_SYSV_ABI KeepMatchingDuringTrip(u64, const GuestRegisterSnapshot* regis
         }
         return false;
     }
-    const u64 caller = ReadValue<u64>(registers->rsp, 0);
+    const u64 caller = GuestReturnAddress(ReadValue<u64>(registers->rsp, 0));
     LOG_INFO(Debug, "Bloodborne party trip: skipped StopRequest from {:#x}",
              caller >= image_base ? caller - image_base : caller);
     return true;
@@ -2548,9 +2541,8 @@ void EndSessionOnWorldTeardown() {
         LOG_INFO(Debug, "Bloodborne party trip: kept the session through the world teardown");
         return;
     }
-    using StopRequest = bool PS4_SYSV_ABI (*)(u64 multi_play);
-    const bool result =
-        reinterpret_cast<StopRequest>(image_base + MultiPlayStopRequestOffset)(multi_play);
+    using StopRequest = GuestFn<bool(u64 multi_play)>;
+    const bool result = GuestCast<StopRequest>(image_base + MultiPlayStopRequestOffset)(multi_play);
     LOG_INFO(Debug, "Bloodborne {} left its world; ended the session result={}",
              matching_state == MatchingStateHosting ? "host" : "guest", result);
 }

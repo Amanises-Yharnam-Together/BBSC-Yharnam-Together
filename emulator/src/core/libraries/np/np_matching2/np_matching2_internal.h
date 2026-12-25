@@ -313,6 +313,12 @@ struct RequestCallbackInfo {
     void* arg = nullptr;
 };
 
+// Guards the contexts' rooms and peers (room_cache, peers, room_id, my_member_id, is_room_owner,
+// request_payload_override): shadNet's reader thread writes them while the connect thread and the
+// game's threads read them. Taken before any other lock here, never held while the game's
+// callbacks run or while waiting for a reply (the reader thread brings it).
+std::recursive_mutex& RoomsMutex();
+
 class ContextManager {
 public:
     static constexpr u32 kMaxContexts = 10;

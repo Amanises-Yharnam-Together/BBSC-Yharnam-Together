@@ -11,6 +11,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include "common/elf_info.h"
 #include "core/emulator_settings.h"
+#include "core/guest_call.h"
 #include "core/libraries/kernel/process.h"
 #include "core/libraries/kernel/time.h"
 #include "core/libraries/network/http.h"
@@ -2070,18 +2071,15 @@ struct PushPeerAddress {
 };
 // Service callback = basic callback with pNpServiceName/npServiceLabel inserted after
 // callbackId; it still carries pTo/pFrom before pDataType.
-using ServiceCb = PS4_SYSV_ABI void (*)(s32, s32, const char*, OrbisNpServiceLabel,
-                                        const PushPeerAddress*, const PushPeerAddress*,
-                                        const OrbisNpWebApiPushEventDataType*, const char*, u64,
-                                        void*);
-using BasicCb = PS4_SYSV_ABI void (*)(s32, s32, const PushPeerAddress*, const PushPeerAddress*,
-                                      const OrbisNpWebApiPushEventDataType*, const char*, u64,
-                                      void*);
-using ExtdCbA = PS4_SYSV_ABI void (*)(s32, s32, const char*, OrbisNpServiceLabel,
-                                      const OrbisNpPeerAddressA*, const OrbisNpOnlineId*,
-                                      const OrbisNpPeerAddressA*, const OrbisNpOnlineId*,
-                                      const OrbisNpWebApiPushEventDataType*, const char*, u64,
-                                      const OrbisNpWebApiExtdPushEventExtdData*, u64, void*);
+using ServiceCb = Core::GuestFn<void(
+    s32, s32, const char*, OrbisNpServiceLabel, const PushPeerAddress*, const PushPeerAddress*,
+    const OrbisNpWebApiPushEventDataType*, const char*, u64, void*)>;
+using BasicCb = Core::GuestFn<void(s32, s32, const PushPeerAddress*, const PushPeerAddress*,
+                                   const OrbisNpWebApiPushEventDataType*, const char*, u64, void*)>;
+using ExtdCbA = Core::GuestFn<void(
+    s32, s32, const char*, OrbisNpServiceLabel, const OrbisNpPeerAddressA*, const OrbisNpOnlineId*,
+    const OrbisNpPeerAddressA*, const OrbisNpOnlineId*, const OrbisNpWebApiPushEventDataType*,
+    const char*, u64, const OrbisNpWebApiExtdPushEventExtdData*, u64, void*)>;
 
 std::mutex g_push_mutex;
 std::deque<PushEventInput> g_push_queue;
@@ -2148,9 +2146,8 @@ void DrainPushEvents() {
                     if (cb == nullptr) {
                         continue;
                     }
-                    void (*raw)() = cb->cbFuncA  ? reinterpret_cast<void (*)()>(cb->cbFuncA)
-                                    : cb->cbFunc ? reinterpret_cast<void (*)()>(cb->cbFunc)
-                                                 : nullptr;
+                    void* raw = cb->cbFuncA ? Core::GuestPointer(cb->cbFuncA)
+                                            : Core::GuestPointer(cb->cbFunc);
                     if (raw == nullptr) {
                         continue;
                     }
@@ -2185,7 +2182,7 @@ void DrainPushEvents() {
                         Lib_NpWebApi, "invoking extd cb ctx={:#x} cbId={} dataType='{}'",
                         title_user_ctx_id, cbId,
                         ev.dataType); // debug confirm the listener callback fires. to be removed
-                    reinterpret_cast<ExtdCbA>(raw)(
+                    Core::GuestCast<ExtdCbA>(raw)(
                         title_user_ctx_id, cbId, svc, flt->npServiceLabel, nullptr, to_p, nullptr,
                         from_p, &dt, ext_data, ev.data.size(), ext_arr, exarr.size(), cb->pUserArg);
                 }
@@ -2214,7 +2211,7 @@ void DrainPushEvents() {
                     if (ev.hasFrom) {
                         from_peer.onlineId = ev.fromOnlineId;
                     }
-                    reinterpret_cast<ServiceCb>(reinterpret_cast<void (*)()>(cb->cbFunc))(
+                    Core::GuestCast<ServiceCb>(Core::GuestPointer(cb->cbFunc))(
                         title_user_ctx_id, cbId, svc, flt->npServiceLabel, &to_peer, &from_peer,
                         &dt, svc_data, ev.data.size(), cb->pUserArg);
                 }
@@ -2255,7 +2252,7 @@ void DrainPushEvents() {
                             from_peer.onlineId = ev.fromOnlineId;
                         }
                         const char* p_data = ev.data.empty() ? nullptr : ev.data.data();
-                        reinterpret_cast<BasicCb>(reinterpret_cast<void (*)()>(cb->cbFunc))(
+                        Core::GuestCast<BasicCb>(Core::GuestPointer(cb->cbFunc))(
                             title_user_ctx_id, cbId, &to_peer, &from_peer, &dt, p_data,
                             ev.data.size(), cb->pUserArg);
                     }

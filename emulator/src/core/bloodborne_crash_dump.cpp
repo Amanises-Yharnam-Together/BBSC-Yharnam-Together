@@ -208,7 +208,14 @@ void InstallCrashCatcher(u64 image_base, u64 image_size) {
 }
 #else
 void InstallCrashCatcher(u64, u64) {}
+#ifdef __APPLE__
+// The loader writes the crash itself; the log's last lines go out before it ends the process.
+void WriteCrashReport(void*) {
+    Common::Log::Flush();
+}
+#else
 void WriteCrashReport(void*) {}
+#endif
 void WriteFreezeReport(u32, s64) {}
 #endif
 

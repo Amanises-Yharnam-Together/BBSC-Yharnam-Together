@@ -53,6 +53,7 @@
 #include "core/debugger.h"
 #include "core/emulator_settings.h"
 #include "core/file_format/psf.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/sockets.h"
 #include "core/libraries/np/np_handler.h"
 #include "core/libraries/np/np_matching2/np_matching2_signaling.h"
@@ -441,9 +442,9 @@ void GrantPartyEchoes() {
         std::scoped_lock lock{echo_board_mutex};
         pending = echo_ledger.Due(SteadyMilliseconds());
     }
-    using AddSouls = void PS4_SYSV_ABI (*)(u64 player, s32 amount, s32, bool rates);
+    using AddSouls = GuestFn<void(u64 player, s32 amount, s32, bool rates)>;
     for (const KillEchoes& kill : pending) {
-        reinterpret_cast<AddSouls>(add_souls)(player, kill.amount, 0, true);
+        GuestCast<AddSouls>(add_souls)(player, kill.amount, 0, true);
         LOG_INFO(Debug, "Bloodborne party: added {} echoes from a kill another member made apart",
                  kill.amount);
     }
@@ -915,7 +916,7 @@ std::optional<u8> NpcTypeOf(u64 character) {
     if (npc_of < 0x10000) {
         return std::nullopt;
     }
-    const u64 holder = reinterpret_cast<u64 PS4_SYSV_ABI (*)(u64)>(npc_of)(character);
+    const u64 holder = GuestCast<u64(u64)>(npc_of)(character);
     const u64 npc = holder >= 0x10000 ? ReadValue<u64>(holder, 8) : 0;
     if (npc < 0x10000 || !HasMemoryAccess(npc, NpcTypeOffset + 1, MemoryProt::CpuRead)) {
         return std::nullopt;
@@ -1458,9 +1459,9 @@ bool GiveFightOn(u64 character, const std::array<float, 3>& at, bool memory_coun
                  at[0], at[1], at[2]);
         return false;
     }
-    using AddTarget = bool PS4_SYSV_ABI (*)(u64 list, u32 id, u64 target, u32 type, u64 owner);
-    reinterpret_cast<AddTarget>(image_base + AddEnemyTargetOffset)(
-        targeting + 0x10, 0, characters[*pick], 0, ReadValue<u64>(targeting, 0x08));
+    using AddTarget = GuestFn<bool(u64 list, u32 id, u64 target, u32 type, u64 owner)>;
+    GuestCast<AddTarget>(image_base + AddEnemyTargetOffset)(targeting + 0x10, 0, characters[*pick],
+                                                            0, ReadValue<u64>(targeting, 0x08));
     return HasCharacterTarget(targeting);
 }
 
@@ -2507,7 +2508,7 @@ void GiveMemberKillDrop(u64 character, u32 handle, bool own = false) {
     if (npc_of < 0x10000) {
         return;
     }
-    const u64 holder = reinterpret_cast<u64 PS4_SYSV_ABI (*)(u64)>(npc_of)(character);
+    const u64 holder = GuestCast<u64(u64)>(npc_of)(character);
     const u64 npc = holder >= 0x10000 ? ReadValue<u64>(holder, 8) : 0;
     if (npc < 0x10000 || !HasMemoryAccess(npc, NpcItemLotOffset + 4, MemoryProt::CpuRead)) {
         return;
@@ -2535,12 +2536,10 @@ void GiveMemberKillDrop(u64 character, u32 handle, bool own = false) {
         return;
     }
     giving_deferred_item_lot = true;
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32, u32)>(image_base +
-                                                           AwardItemLotOffset)(item_man, lot, 0);
+    GuestCast<void(u64, s32, u32)>(image_base + AwardItemLotOffset)(item_man, lot, 0);
     giving_deferred_item_lot = false;
     if (!EventFlagOn(flag)) {
-        reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32, bool)>(
-            image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
+        GuestCast<void(u64, s32, bool)>(image_base + PartyGhostSetEventFlagOffset)(0, flag, true);
     }
     LOG_INFO(Debug, "Bloodborne party: {} {:#x}; gave its drop, item lot {} (flag {})",
              own ? "this guest killed" : "a member killed", handle, lot, flag);
@@ -2929,8 +2928,8 @@ void KeepEnemyDeathsInStep(bool sharing) {
             const u8 death_flags = ReadValue<u8>(character, 0x1E3);
             if (FinishesStuckDeath(others.contains(handle), hp, death_flags, since, now_ms) &&
                 IsCharacter(character, "stuck death")) {
-                using Kill = void PS4_SYSV_ABI (*)(u64 character);
-                reinterpret_cast<Kill>(image_base + KillCharacterOffset)(character);
+                using Kill = GuestFn<void(u64 character)>;
+                GuestCast<Kill>(image_base + KillCharacterOffset)(character);
                 finished.insert(character);
                 LOG_INFO(Debug,
                          "Bloodborne party: {:#x} sat at 0 HP without dying (death flags {:#x}) "
@@ -2957,8 +2956,8 @@ void KeepEnemyDeathsInStep(bool sharing) {
                     std::scoped_lock lock{quiet_kills_mutex};
                     quiet_kills.Killed(character, now_ms);
                 }
-                using Kill = void PS4_SYSV_ABI (*)(u64 character);
-                reinterpret_cast<Kill>(image_base + KillCharacterOffset)(character);
+                using Kill = GuestFn<void(u64 character)>;
+                GuestCast<Kill>(image_base + KillCharacterOffset)(character);
                 died_for_others.insert(handle);
                 ++newly_died;
                 continue;
@@ -3012,8 +3011,8 @@ bool SetCharacterDisabled(u64 character, bool disabled) {
                             SetCharacterDisabledPrologue)) {
         return false;
     }
-    using Set = void PS4_SYSV_ABI (*)(u64 character, u32 disabled);
-    reinterpret_cast<Set>(image_base + SetCharacterDisabledOffset)(character, disabled ? 1 : 0);
+    using Set = GuestFn<void(u64 character, u32 disabled)>;
+    GuestCast<Set>(image_base + SetCharacterDisabledOffset)(character, disabled ? 1 : 0);
     return true;
 }
 
@@ -3460,14 +3459,14 @@ size_t ApplyHostMapState() {
     if (!state || state->map != map || state->bits.size() * 8 < MapFlagCount) {
         return 0;
     }
-    using SetFlag = void PS4_SYSV_ABI (*)(u64, s32, bool);
+    using SetFlag = GuestFn<void(u64, s32, bool)>;
     const s32 base = MapFlagBase(map);
     size_t changed = 0;
     for (s32 index = 0; index < MapFlagCount; ++index) {
         const s32 flag = base + index;
         const bool host_on = (state->bits[index / 8] & (0x80 >> (index % 8))) != 0;
         if (TakesHostMapFlag(flag) && EventFlagOn(flag) != host_on) {
-            reinterpret_cast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, host_on);
+            GuestCast<SetFlag>(image_base + PartyGhostSetEventFlagOffset)(0, flag, host_on);
             ++changed;
         }
     }

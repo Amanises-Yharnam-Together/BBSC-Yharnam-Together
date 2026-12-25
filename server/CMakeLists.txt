@@ -627,5 +627,10 @@ add_custom_command(TARGET shadnet POST_BUILD
         "$<TARGET_FILE_DIR:shadnet>/scoreboards.cfg"
 )
 
+# macOS: the account tool and the two-game check in this build (mac/host).
+if(APPLE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../mac/host/CMakeLists.txt")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../mac/host" mac_host)
+endif()
+
 install(TARGETS shadnet RUNTIME DESTINATION bin)
 install(FILES worlds.cfg scoreboards.cfg DESTINATION bin)

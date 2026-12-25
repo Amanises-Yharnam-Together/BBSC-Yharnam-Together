@@ -4,6 +4,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <iostream>
+#include <string>
 #include <thread>
 #include "client.h"
 
@@ -19,6 +21,8 @@
 //   [comment] shadnet-sample <host> <port> score-range    <npid> <password> <comId> <boardId>
 //   <startRank> <numRanks> shadnet-sample <host> <port> score-get-npid <npid> <password> <comId>
 //   <boardId> <target_npid> [pcId]
+//
+// <password> as "-" is read from standard input: a command line shows in ps.
 
 static void printUsage(const char* prog) {
     printf("Usage:\n"
@@ -59,6 +63,11 @@ int main(int argc, char* argv[]) {
     const char* host = argv[1];
     uint16_t port = static_cast<uint16_t>(atoi(argv[2]));
     const char* command = argv[3];
+    std::string typed;
+    if (argc >= 6 && strcmp(argv[5], "-") == 0) {
+        std::getline(std::cin, typed);
+        argv[5] = typed.data();
+    }
 
     shadnetclient::ShadNetClient client;
     printf("[connect] %s:%u ...\n", host, port);

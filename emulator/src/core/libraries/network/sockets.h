@@ -163,7 +163,7 @@ struct P2PSocket : public Socket {
         if (readiness_fd != INVALID_SOCKET) {
             return readiness_fd;
         }
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
         if (readiness_fd >= 0) {
             return readiness_fd;
         }
@@ -196,6 +196,10 @@ private:
 #elif defined(__linux__)
     // eventfd carries readiness only; network data stays on the shared UDP transport.
     int readiness_fd{-1};
+#elif defined(__APPLE__)
+    // As on Windows, a private socket pair (no eventfd on macOS).
+    net_socket readiness_fd{-1};
+    net_socket readiness_signal_fd{-1};
 #endif
 };
 

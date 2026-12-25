@@ -55,6 +55,7 @@
 #include "core/debugger.h"
 #include "core/emulator_settings.h"
 #include "core/file_format/psf.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/sockets.h"
 #include "core/libraries/np/np_handler.h"
 #include "core/libraries/np/np_matching2/np_matching2_signaling.h"
@@ -367,19 +368,18 @@ void ApplyCrossMapSummonGuestPlacement(const GuestRegisterSnapshot& registers) {
         return;
     }
 
-    using PlacementSetter = void PS4_SYSV_ABI (*)(const void* value);
-    using FlagSetter = void PS4_SYSV_ABI (*)();
-    using PlacementSelector = bool PS4_SYSV_ABI (*)(u64 context, s32 warp_info_id);
-    using StageTransition = s32 PS4_SYSV_ABI (*)();
-    const auto set_map = reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonMapOffset);
+    using PlacementSetter = GuestFn<void(const void* value)>;
+    using FlagSetter = GuestFn<void()>;
+    using PlacementSelector = GuestFn<bool(u64 context, s32 warp_info_id)>;
+    using StageTransition = GuestFn<s32()>;
+    const auto set_map = GuestCast<PlacementSetter>(image_base + SetForcedSummonMapOffset);
     const auto set_position =
-        reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonPositionOffset);
+        GuestCast<PlacementSetter>(image_base + SetForcedSummonPositionOffset);
     const auto set_orientation =
-        reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonOrientationOffset);
-    const auto set_warp = reinterpret_cast<FlagSetter>(image_base + SetForcedSummonWarpOffset);
-    const auto select =
-        reinterpret_cast<PlacementSelector>(image_base + SelectSummonedPlacementOffset);
-    const auto transition = reinterpret_cast<StageTransition>(image_base + StageTransitionOffset);
+        GuestCast<PlacementSetter>(image_base + SetForcedSummonOrientationOffset);
+    const auto set_warp = GuestCast<FlagSetter>(image_base + SetForcedSummonWarpOffset);
+    const auto select = GuestCast<PlacementSelector>(image_base + SelectSummonedPlacementOffset);
+    const auto transition = GuestCast<StageTransition>(image_base + StageTransitionOffset);
 
     set_position(reinterpret_cast<const void*>(state + 0x14D0));
     set_orientation(reinterpret_cast<const void*>(state + 0x14E0));
@@ -445,16 +445,16 @@ void ApplySummonReloadStateAtDescriptor(const GuestRegisterSnapshot& registers) 
     const bool cleared_deferred_reload = pending_summon_reload_map.compare_exchange_strong(
         pending_reload_map, 0, std::memory_order_acq_rel, std::memory_order_acquire);
 
-    using SummonedMapReload = void PS4_SYSV_ABI (*)();
+    using SummonedMapReload = GuestFn<void()>;
     const auto reload_summoned_map =
-        reinterpret_cast<SummonedMapReload>(image_base + SummonedMapReloadOffset);
+        GuestCast<SummonedMapReload>(image_base + SummonedMapReloadOffset);
     reload_summoned_map();
     record.summon_reload_started = true;
     record.state_after = ReadValue<s32>(record.reload_state, 0x84);
     if (record.state_after != 3) {
-        using SummonReloadStateSetter = void PS4_SYSV_ABI (*)(u64 state);
+        using SummonReloadStateSetter = GuestFn<void(u64 state)>;
         const auto set_reload_state =
-            reinterpret_cast<SummonReloadStateSetter>(image_base + SetSummonReloadStateOffset);
+            GuestCast<SummonReloadStateSetter>(image_base + SetSummonReloadStateOffset);
         set_reload_state(record.reload_state);
         record.state_setter_used = true;
         record.state_after = ReadValue<s32>(record.reload_state, 0x84);
@@ -477,13 +477,12 @@ void ApplySummonReloadStateAtDescriptor(const GuestRegisterSnapshot& registers) 
     if (transported_host.has_value() && transported_host->packed_region == record.target_map &&
         placement_state >= 0x10000 &&
         WriteTransportedSummonPlacement(placement_state, *transported_host)) {
-        using PlacementSetter = void PS4_SYSV_ABI (*)(const void* value);
-        const auto set_map =
-            reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonMapOffset);
+        using PlacementSetter = GuestFn<void(const void* value)>;
+        const auto set_map = GuestCast<PlacementSetter>(image_base + SetForcedSummonMapOffset);
         const auto set_position =
-            reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonPositionOffset);
+            GuestCast<PlacementSetter>(image_base + SetForcedSummonPositionOffset);
         const auto set_orientation =
-            reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonOrientationOffset);
+            GuestCast<PlacementSetter>(image_base + SetForcedSummonOrientationOffset);
         set_position(reinterpret_cast<const void*>(placement_state + 0x14D0));
         set_orientation(reinterpret_cast<const void*>(placement_state + 0x14E0));
         set_map(reinterpret_cast<const void*>(placement_state + 0x14C4));
@@ -524,9 +523,9 @@ void ApplyDeferredSummonReload() {
     }
     pending_summon_reload_state_map.store(0, std::memory_order_release);
 
-    using SummonedMapReload = void PS4_SYSV_ABI (*)();
+    using SummonedMapReload = GuestFn<void()>;
     const auto reload_summoned_map =
-        reinterpret_cast<SummonedMapReload>(image_base + SummonedMapReloadOffset);
+        GuestCast<SummonedMapReload>(image_base + SummonedMapReloadOffset);
     reload_summoned_map();
     record.summon_reload_started = true;
     record.result = "applied";
@@ -614,19 +613,18 @@ void ApplyPreMatchCrossMapGuestWarp() {
     }
     record.placement_written = true;
 
-    using PlacementSetter = void PS4_SYSV_ABI (*)(const void* value);
-    using FlagSetter = void PS4_SYSV_ABI (*)();
-    using PlacementSelector = bool PS4_SYSV_ABI (*)(u64 context, s32 warp_info_id);
-    using StageTransition = s32 PS4_SYSV_ABI (*)();
-    const auto set_map = reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonMapOffset);
+    using PlacementSetter = GuestFn<void(const void* value)>;
+    using FlagSetter = GuestFn<void()>;
+    using PlacementSelector = GuestFn<bool(u64 context, s32 warp_info_id)>;
+    using StageTransition = GuestFn<s32()>;
+    const auto set_map = GuestCast<PlacementSetter>(image_base + SetForcedSummonMapOffset);
     const auto set_position =
-        reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonPositionOffset);
+        GuestCast<PlacementSetter>(image_base + SetForcedSummonPositionOffset);
     const auto set_orientation =
-        reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonOrientationOffset);
-    const auto set_warp = reinterpret_cast<FlagSetter>(image_base + SetForcedSummonWarpOffset);
-    const auto select =
-        reinterpret_cast<PlacementSelector>(image_base + SelectSummonedPlacementOffset);
-    const auto transition = reinterpret_cast<StageTransition>(image_base + StageTransitionOffset);
+        GuestCast<PlacementSetter>(image_base + SetForcedSummonOrientationOffset);
+    const auto set_warp = GuestCast<FlagSetter>(image_base + SetForcedSummonWarpOffset);
+    const auto select = GuestCast<PlacementSelector>(image_base + SelectSummonedPlacementOffset);
+    const auto transition = GuestCast<StageTransition>(image_base + StageTransitionOffset);
 
     set_position(reinterpret_cast<const void*>(state + 0x14D0));
     set_orientation(reinterpret_cast<const void*>(state + 0x14E0));
@@ -685,24 +683,24 @@ bool WarpGuestToLampPoint(const LampPoint& point) {
     if (!WriteTransportedSummonPlacement(state, placement)) {
         return false;
     }
-    using PlacementSetter = void PS4_SYSV_ABI (*)(const void* value);
-    using FlagSetter = void PS4_SYSV_ABI (*)();
-    using PlacementSelector = bool PS4_SYSV_ABI (*)(u64 context, s32 warp_info_id);
-    using StageTransition = s32 PS4_SYSV_ABI (*)();
-    reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonPositionOffset)(
+    using PlacementSetter = GuestFn<void(const void* value)>;
+    using FlagSetter = GuestFn<void()>;
+    using PlacementSelector = GuestFn<bool(u64 context, s32 warp_info_id)>;
+    using StageTransition = GuestFn<s32()>;
+    GuestCast<PlacementSetter>(image_base + SetForcedSummonPositionOffset)(
         reinterpret_cast<const void*>(state + 0x14D0));
-    reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonOrientationOffset)(
+    GuestCast<PlacementSetter>(image_base + SetForcedSummonOrientationOffset)(
         reinterpret_cast<const void*>(state + 0x14E0));
-    reinterpret_cast<PlacementSetter>(image_base + SetForcedSummonMapOffset)(
+    GuestCast<PlacementSetter>(image_base + SetForcedSummonMapOffset)(
         reinterpret_cast<const void*>(state + 0x14C4));
-    reinterpret_cast<FlagSetter>(image_base + SetForcedSummonWarpOffset)();
+    GuestCast<FlagSetter>(image_base + SetForcedSummonWarpOffset)();
     const bool selected =
-        reinterpret_cast<PlacementSelector>(image_base + SelectSummonedPlacementOffset)(0, -1);
+        GuestCast<PlacementSelector>(image_base + SelectSummonedPlacementOffset)(0, -1);
     if (!selected || ReadValue<u32>(state, 0x0C) != point.packed_map) {
         WriteValue(state, 0x1520, u8{0}); // the lamp lookup's trip instead
         return false;
     }
-    return reinterpret_cast<StageTransition>(image_base + StageTransitionOffset)() != 0;
+    return GuestCast<StageTransition>(image_base + StageTransitionOffset)() != 0;
 }
 
 std::optional<LampPoint> chalice_trip_lamp;
@@ -728,9 +726,8 @@ std::optional<LampPoint> StartTripToLamp(s32 warp_point) {
     }
     if (!lamp || !WarpGuestToLampPoint(*lamp)) {
         lamp.reset();
-        using WarpNextStageBonfire = void PS4_SYSV_ABI (*)(u64 unused, s32 warp_point);
-        reinterpret_cast<WarpNextStageBonfire>(image_base + WarpNextStageBonfireOffset)(0,
-                                                                                        warp_point);
+        using WarpNextStageBonfire = GuestFn<void(u64 unused, s32 warp_point)>;
+        GuestCast<WarpNextStageBonfire>(image_base + WarpNextStageBonfireOffset)(0, warp_point);
     }
     LOG_INFO(Debug, "Bloodborne party guest warps to {} ({:#x}) placed at the lamp={}", warp_point,
              PackedMapOfWarpPoint(warp_point), lamp.has_value());
@@ -749,7 +746,7 @@ bool StartPlayerSummonSearch(u64 player, s32 effect_id) {
         return false;
     }
     return StartSummonSearch(player, effect_id,
-                             reinterpret_cast<AddSpEffectFn>(image_base + AddSpEffectOffset));
+                             GuestCast<AddSpEffectFn>(image_base + AddSpEffectOffset));
 }
 
 void ResumePreMatchCrossMapResponder() {
@@ -1113,8 +1110,8 @@ void SaveRemoteJoinTasks() {
 std::map<u64, MemberDataWait> joins_waiting_for_data; // by member identity pointer
 
 static void SetJoinTaskStep(u64 task, s32 step) {
-    using SetStep = void PS4_SYSV_ABI (*)(u64 task, s32 step);
-    reinterpret_cast<SetStep>(ReadValue<u64>(ReadValue<u64>(task, 0), 0x28))(task, step);
+    using SetStep = GuestFn<void(u64 task, s32 step)>;
+    GuestCast<SetStep>(ReadValue<u64>(ReadValue<u64>(task, 0), 0x28))(task, step);
 }
 
 // What the game does when a member joins (see above), into the step that creates the character,
@@ -1124,14 +1121,14 @@ static void RebuildJoinTask(u64 manager, u64 member_id, s32 kind, const SavedJoi
     if (allocator < 0x10000) {
         return;
     }
-    using Allocate = u64 PS4_SYSV_ABI (*)(u64 allocator, u64 size, u64 alignment);
-    const u64 task = reinterpret_cast<Allocate>(ReadValue<u64>(ReadValue<u64>(allocator, 0), 0x58))(
+    using Allocate = GuestFn<u64(u64 allocator, u64 size, u64 alignment)>;
+    const u64 task = GuestCast<Allocate>(ReadValue<u64>(ReadValue<u64>(allocator, 0), 0x58))(
         allocator, 0x100, 8);
     if (task < 0x10000) {
         return;
     }
-    using Construct = void PS4_SYSV_ABI (*)(u64 task, u64 member_id, s32 kind);
-    reinterpret_cast<Construct>(image_base + JoinTaskConstructOffset)(task, member_id, kind);
+    using Construct = GuestFn<void(u64 task, u64 member_id, s32 kind)>;
+    GuestCast<Construct>(image_base + JoinTaskConstructOffset)(task, member_id, kind);
     // A member still joining when the trip began: back at its step, waiting for its data.
     const bool waiting = RebuiltTaskWaits(saved, kind);
     if (saved) {
@@ -1139,9 +1136,9 @@ static void RebuildJoinTask(u64 manager, u64 member_id, s32 kind, const SavedJoi
     }
     WriteValue(task, 0xED, RebuiltTaskFlags(ReadValue<u8>(task, 0xED), saved, waiting));
     u64 holder = task;
-    using ListAdd = void PS4_SYSV_ABI (*)(u64 list, u64 entry);
-    reinterpret_cast<ListAdd>(image_base + JoinTaskListAddOffset)(manager + 8,
-                                                                  reinterpret_cast<u64>(&holder));
+    using ListAdd = GuestFn<void(u64 list, u64 entry)>;
+    GuestCast<ListAdd>(image_base + JoinTaskListAddOffset)(manager + 8,
+                                                           reinterpret_cast<u64>(&holder));
     if (waiting) {
         SetJoinTaskStep(task, saved->step);
         joins_waiting_for_data[ReadValue<u64>(member_id, 0)] = MemberDataWait{};
@@ -1164,8 +1161,8 @@ void RecreateRemotePlayers(std::span<const u64> only, bool build_missing) {
         !HasMemoryAccess(session, 0x128, MemoryProt::CpuRead)) {
         return;
     }
-    using IdEqual = bool PS4_SYSV_ABI (*)(u64 a, u64 b);
-    const auto id_equal = reinterpret_cast<IdEqual>(image_base + MemberIdEqualOffset);
+    using IdEqual = GuestFn<bool(u64 a, u64 b)>;
+    const auto id_equal = GuestCast<IdEqual>(image_base + MemberIdEqualOffset);
     const bool hosting = ReadValue<s32>(session, 0x124) == MatchingStateHosting;
     const u64 self = session + 0xD0;
     const u64 begin = ReadValue<u64>(session, 0xF8);
@@ -1237,15 +1234,16 @@ std::optional<u32> HostMapFromItsPost() {
     return state ? std::optional<u32>{state->map} : std::nullopt;
 }
 
-// The session's members other than this one (SessionManager +0xF8..+0x100, 0x20 bytes each).
+// The session's members other than its host (SessionManager +0xF8..+0x100, 0x20 bytes each): on the
+// host the guests, on a guest itself and the other guests (see PlayerBehindMember).
 std::vector<u64> OtherSessionMembers() {
     std::vector<u64> members;
     const u64 session = ReadValue<u64>(image_base + SessionManagerPointerOffset, 0);
     if (session < 0x10000 || !HasMemoryAccess(session, 0x128, MemoryProt::CpuRead)) {
         return members;
     }
-    using IdEqual = bool PS4_SYSV_ABI (*)(u64 a, u64 b);
-    const auto id_equal = reinterpret_cast<IdEqual>(image_base + MemberIdEqualOffset);
+    using IdEqual = GuestFn<bool(u64 a, u64 b)>;
+    const auto id_equal = GuestCast<IdEqual>(image_base + MemberIdEqualOffset);
     const u64 begin = ReadValue<u64>(session, 0xF8);
     const u64 end = ReadValue<u64>(session, 0x100);
     if (begin < 0x10000 || end <= begin || end - begin > 0x20 * 8 ||
@@ -1277,12 +1275,66 @@ bool HostHasRoomForMore() {
     return RoomForMore(true, in_session, map_board.size());
 }
 
-// The board name of a session member: its identity object (the member id's first pointer), or an
-// object it points to, holds its online id (see FindOnlineIdIn). Where it was found is read again
-// next time, a full scan only when that block lost it (SessionNameCache).
+// A member's identity object (the member id's first pointer) is of one class (vtable 0x052C5C00,
+// read from its constructor 0x00CA22F0, its getters and its equality 0x00CA29A0): +0x30 the IP
+// address, +0x34 the port, +0x36 the SceNpId, whose first 16 bytes are the online id.
+constexpr u64 MemberIdentityVtableOffset = 0x052C5C00;
+struct MemberIdentity {
+    u32 address = 0;
+    u16 port = 0;
+    std::string online_id;
+};
+std::optional<MemberIdentity> ReadMemberIdentity(u64 member) {
+    const u64 identity = ReadValue<u64>(member, 0);
+    if (identity < 0x10000 ||
+        ReadValue<u64>(identity, 0) != image_base + MemberIdentityVtableOffset ||
+        !HasMemoryAccess(identity, 0x5A, MemoryProt::CpuRead)) {
+        return std::nullopt;
+    }
+    const auto name = ReadValue<std::array<char, 16>>(identity, 0x36);
+    return MemberIdentity{ReadValue<u32>(identity, 0x30), ReadValue<u16>(identity, 0x34),
+                          std::string{name.begin(), std::ranges::find(name, '\0')}};
+}
+
+// The session's host and its members, for the log.
+std::string DescribeSessionMembers() {
+    const u64 session = ReadValue<u64>(image_base + SessionManagerPointerOffset, 0);
+    if (session < 0x10000 || !HasMemoryAccess(session, 0x128, MemoryProt::CpuRead)) {
+        return "no session";
+    }
+    const auto describe = [](u64 member) {
+        const auto identity = ReadMemberIdentity(member);
+        return identity ? fmt::format("{:#x} \"{}\" {:08x}:{}", member, identity->online_id,
+                                      identity->address, identity->port)
+                        : fmt::format("{:#x} (another class {:#x})", member,
+                                      ReadValue<u64>(ReadValue<u64>(member, 0), 0) - image_base);
+    };
+    std::string text = "host " + describe(session + 0xD0) + ", members";
+    const u64 begin = ReadValue<u64>(session, 0xF8);
+    const u64 end = ReadValue<u64>(session, 0x100);
+    for (u64 member = begin; begin >= 0x10000 && member < end && member < begin + 0x20 * 8;
+         member += 0x20) {
+        text += " [" + describe(member) + "]";
+    }
+    return text;
+}
+
+// The board name of the player a session member stands for (PlayerBehindMember), by the online id
+// in its identity. An identity of another class: it, or an object it points to, holds the online id
+// (see FindOnlineIdIn). Where it was found is read again next time, a full scan only when that
+// block lost it (SessionNameCache).
 std::optional<std::string> SessionMemberBoardName(u64 member,
                                                   const std::vector<std::string>& online_ids,
                                                   bool fresh) {
+    if (const auto identity = ReadMemberIdentity(member)) {
+        const auto host =
+            ReadMemberIdentity(ReadValue<u64>(image_base + SessionManagerPointerOffset, 0) + 0xD0);
+        const std::string player = PlayerBehindMember(identity->online_id, LocalOnlineId(),
+                                                      host ? host->online_id : std::string{});
+        return std::ranges::contains(online_ids, player)
+                   ? std::optional{BoardMemberOfOnlineId(player)}
+                   : std::nullopt;
+    }
     std::optional<SessionNameCache::Block> where;
     const auto scan = [&](u64 address, u64 size) -> std::optional<std::string> {
         if (address < 0x10000 || !HasMemoryAccess(address, size, MemoryProt::CpuRead)) {
@@ -1393,8 +1445,7 @@ void PlayGuestAsHost(bool in_session) {
         !ShouldPlayGuestAsHost(guest_as_host, in_session, ReadValue<s32>(player, 0x78))) {
         return;
     }
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32, s32)>(image_base + SetChrTypeOffset)(
-        0, LocalPlayerEntity, 0);
+    GuestCast<void(u64, s32, s32)>(image_base + SetChrTypeOffset)(0, LocalPlayerEntity, 0);
     LOG_INFO(Debug, "Bloodborne guest-as-host experiment: the guest is a live player now");
 }
 
@@ -1679,14 +1730,72 @@ void ReceiveSeamlessPlacement(const SummonPlacementDescriptor& placement) {
     seamless_received_host_placement = placement;
 }
 
+namespace {
+
+std::mutex held_summon_reload_mutex;
+HeldSummonReload held_summon_reload;
+
+// GameMan +0x16F8 -> +0x18: the count SummonReloadStart (0x013894A6) compares with 2.
+s32 SummonReloadPlayers() {
+    const u64 game = GetGlobalState();
+    const u64 members = game >= 0x10000 ? ReadValue<u64>(game, 0x16F8) : 0;
+    return members >= 0x10000 ? ReadValue<s32>(members, 0x18) : 0;
+}
+
+// The HP it reads (0x01389480-0x0138949B): the player's +0x3B0 -> +0x20 -> +0xF8.
+s32 SummonReloadPlayerHp() {
+    const u64 player = GetLocalPlayer();
+    const u64 modules = player >= 0x10000 ? ReadValue<u64>(player, 0x3B0) : 0;
+    const u64 data = modules >= 0x10000 ? ReadValue<u64>(modules, 0x20) : 0;
+    return data >= 0x10000 ? ReadValue<s32>(data, 0xF8) : 0;
+}
+
+s32 NetSyncState() {
+    const u64 net_sync =
+        image_base != 0 ? ReadValue<u64>(image_base + SummonSessionRulesPointerOffset, 0) : 0;
+    return net_sync >= 0x10000 ? ReadValue<s32>(net_sync, 0x84) : -1;
+}
+
+} // namespace
+
+void NoteSummonReloadStart() {
+    const s32 players = SummonReloadPlayers();
+    const s32 hp = SummonReloadPlayerHp();
+    bool held = false;
+    {
+        std::scoped_lock lock{held_summon_reload_mutex};
+        held = held_summon_reload.Asked(players, hp, SteadyMilliseconds());
+    }
+    LOG_INFO(Debug,
+             "Bloodborne join: the script asks for the summon's reload ({} players listed, HP {}, "
+             "NetSync {}){}",
+             players, hp, NetSyncState(),
+             held ? ": the game drops it; held until the host is listed" : "");
+}
+
+void TickHeldSummonReload() {
+    bool due = false;
+    {
+        std::scoped_lock lock{held_summon_reload_mutex};
+        due = held_summon_reload.Due(SummonReloadPlayers(), NetSyncState(), SteadyMilliseconds());
+    }
+    if (!due) {
+        return;
+    }
+    LOG_INFO(Debug, "Bloodborne join: {} players listed: the held summon's reload is made",
+             SummonReloadPlayers());
+    using SummonedMapReload = GuestFn<void()>;
+    GuestCast<SummonedMapReload>(image_base + SummonedMapReloadOffset)();
+}
+
 bool OpenTeamSession() {
     const u64 netsync = image_base != 0 ? ReadValue<u64>(image_base + NetSyncPointerOffset, 0) : 0;
     if (netsync < 0x10000 || !TeamJoinCallsMatch()) {
         return false;
     }
-    using Create = bool PS4_SYSV_ABI (*)(u64, float);
+    using Create = GuestFn<bool(u64, float)>;
     const bool opened =
-        reinterpret_cast<Create>(image_base + CreateSessionOffset)(netsync, SummonSessionSeconds);
+        GuestCast<Create>(image_base + CreateSessionOffset)(netsync, SummonSessionSeconds);
     LOG_INFO(Debug, "Bloodborne team join: the host opens its session (ok={})", opened);
     return opened;
 }
@@ -1697,16 +1806,16 @@ std::optional<std::vector<u8>> TeamSessionJoinData() {
         !TeamJoinCallsMatch()) {
         return std::nullopt;
     }
-    using Info = void PS4_SYSV_ABI (*)(u64, u64, u32);
-    using ParamFrom = void PS4_SYSV_ABI (*)(void*, u64);
-    using ParamCheck = bool PS4_SYSV_ABI (*)(void*);
-    using ParamWrite = void PS4_SYSV_ABI (*)(void*, void*);
-    using ParamFree = void PS4_SYSV_ABI (*)(void*);
+    using Info = GuestFn<void(u64, u64, u32)>;
+    using ParamFrom = GuestFn<void(void*, u64)>;
+    using ParamCheck = GuestFn<bool(void*)>;
+    using ParamWrite = GuestFn<void(void*, void*)>;
+    using ParamFree = GuestFn<void(void*)>;
     alignas(16) std::array<u8, JoinParamSize + 0x58> param{};
-    reinterpret_cast<Info>(image_base + SessionInfoOffset)(manager + 0x18, manager + 0x38, 1);
-    reinterpret_cast<ParamFrom>(image_base + JoinParamCopyOffset)(param.data(), manager + 0x38);
+    GuestCast<Info>(image_base + SessionInfoOffset)(manager + 0x18, manager + 0x38, 1);
+    GuestCast<ParamFrom>(image_base + JoinParamCopyOffset)(param.data(), manager + 0x38);
     std::optional<std::vector<u8>> join;
-    if (reinterpret_cast<ParamCheck>(image_base + JoinParamValidOffset)(param.data())) {
+    if (GuestCast<ParamCheck>(image_base + JoinParamValidOffset)(param.data())) {
         // The game's memory writer as the summon packet's (0x018736DA): its own buffer, no
         // allocator; +0x30 is how much it wrote.
         alignas(16) std::array<u8, JoinDataCapacity> buffer{};
@@ -1715,15 +1824,14 @@ std::optional<std::vector<u8>> TeamSessionJoinData() {
         Put(writer.data(), 0x10, reinterpret_cast<u64>(buffer.data()));
         Put(writer.data(), 0x18, u64{JoinDataCapacity});
         Put(writer.data(), 0x38, u64{JoinDataCapacity});
-        reinterpret_cast<ParamWrite>(image_base + JoinParamWriteOffset)(param.data(),
-                                                                        writer.data());
+        GuestCast<ParamWrite>(image_base + JoinParamWriteOffset)(param.data(), writer.data());
         u64 written = 0;
         std::memcpy(&written, writer.data() + 0x30, sizeof(written));
         if (written > 0 && written <= JoinDataCapacity) {
             join.emplace(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(written));
         }
     }
-    reinterpret_cast<ParamFree>(image_base + JoinParamFreeOffset)(param.data());
+    GuestCast<ParamFree>(image_base + JoinParamFreeOffset)(param.data());
     LOG_INFO(Debug, "Bloodborne team join: the host's session join data: {} bytes",
              join ? join->size() : 0);
     return join;
@@ -1745,11 +1853,11 @@ bool JoinTeamSession(std::span<const u8> join, u32 kind, u32 sign) {
         LOG_INFO(Debug, "Bloodborne team join: no spot to join from ({})", own_result);
         return false;
     }
-    using ParamInit = void PS4_SYSV_ABI (*)(void*);
-    using ParamRead = bool PS4_SYSV_ABI (*)(void*, void*);
-    using ParamFree = void PS4_SYSV_ABI (*)(void*);
-    using Join = bool PS4_SYSV_ABI (*)(u64, void*);
-    using Notice = void PS4_SYSV_ABI (*)();
+    using ParamInit = GuestFn<void(void*)>;
+    using ParamRead = GuestFn<bool(void*, void*)>;
+    using ParamFree = GuestFn<void(void*)>;
+    using Join = GuestFn<bool(u64, void*)>;
+    using Notice = GuestFn<void()>;
     alignas(16) std::array<u8, JoinParamSize + 0x58> param{};
     alignas(16) std::array<u8, JoinDataCapacity> data{};
     std::copy(join.begin(), join.end(), data.begin());
@@ -1759,14 +1867,14 @@ bool JoinTeamSession(std::span<const u8> join, u32 kind, u32 sign) {
     Put(reader.data(), 0x08, u64{join.size()});
     Put(reader.data(), 0x10, reinterpret_cast<u64>(data.data()));
     Put(reader.data(), 0x24, u8{1});
-    reinterpret_cast<ParamInit>(image_base + JoinParamInitOffset)(param.data());
+    GuestCast<ParamInit>(image_base + JoinParamInitOffset)(param.data());
     bool joined = false;
     const bool read =
-        reinterpret_cast<ParamRead>(image_base + JoinParamReadOffset)(param.data(), reader.data());
+        GuestCast<ParamRead>(image_base + JoinParamReadOffset)(param.data(), reader.data());
     if (read) {
         WriteValue(state, 0x16F0, kind);
         WriteValue(state, 0x16F4, static_cast<u8>(sign));
-        joined = reinterpret_cast<Join>(image_base + JoinSessionOffset)(netsync, param.data());
+        joined = GuestCast<Join>(image_base + JoinSessionOffset)(netsync, param.data());
         // The summon's placement, as the summon manager writes it from the sign (0x01873A26).
         const std::array<float, 4> position{own.x, own.y, own.z, 1.0F};
         const std::array<float, 4> orientation{0.0F, own.heading, 0.0F, 0.0F};
@@ -1782,10 +1890,10 @@ bool JoinTeamSession(std::span<const u8> join, u32 kind, u32 sign) {
         WriteValue(state, 0x1644, own.packed_region);
         WriteValue(state, 0x1648, u8{1});
         WriteValue(manager_root, 0xA98, u32{1});
-        reinterpret_cast<Notice>(image_base + SummonedNoticeOffset)();
+        GuestCast<Notice>(image_base + SummonedNoticeOffset)();
         ReceiveSeamlessPlacement(own);
     }
-    reinterpret_cast<ParamFree>(image_base + JoinParamFreeOffset)(param.data());
+    GuestCast<ParamFree>(image_base + JoinParamFreeOffset)(param.data());
     LOG_INFO(Debug,
              "Bloodborne team join: joining the host's session ({} bytes, read={} joined={}) in "
              "place on map {:#x} ({}, {}, {})",

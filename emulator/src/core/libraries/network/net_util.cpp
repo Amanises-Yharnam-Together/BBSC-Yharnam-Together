@@ -72,8 +72,11 @@ bool NetUtilInternal::RetrieveEthernetAddr() {
     if (getifaddrs(&ifap) == 0) {
         ifaddrs* p;
         for (p = ifap; p; p = p->ifa_next) {
-            if (p->ifa_addr->sa_family == AF_LINK) {
+            if (p->ifa_addr != nullptr && p->ifa_addr->sa_family == AF_LINK) {
                 sockaddr_dl* sdp = reinterpret_cast<sockaddr_dl*>(p->ifa_addr);
+                if (sdp->sdl_alen != 6) {
+                    continue; // the loopback comes first and has none
+                }
                 memcpy(ether_address.data(), sdp->sdl_data + sdp->sdl_nlen, 6);
                 freeifaddrs(ifap);
                 return true;
@@ -190,11 +193,15 @@ bool NetUtilInternal::RetrieveDefaultGateway() {
 
     if (write(sockfd, reinterpret_cast<char*>(&routingMessage), routingMessage.header.rtm_msglen) <
         0) {
+        close(sockfd);
         return false;
     }
 
     // Read the response from the route socket
-    if (read(sockfd, reinterpret_cast<char*>(&routingMessage), sizeof(routingMessage)) < 0) {
+    const auto received =
+        read(sockfd, reinterpret_cast<char*>(&routingMessage), sizeof(routingMessage));
+    close(sockfd);
+    if (received < 0) {
         return false;
     }
 

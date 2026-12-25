@@ -21,6 +21,7 @@
 #include "common/logging/log.h"
 #include "core/bloodborne_duel.h"
 #include "core/bloodborne_trade.h"
+#include "core/guest_call.h"
 
 namespace Core::Bloodborne {
 namespace {
@@ -77,7 +78,7 @@ void Banner(s32 effect) {
                             SetTextEffectStart)) {
         return;
     }
-    reinterpret_cast<void PS4_SYSV_ABI (*)(u64, s32)>(image_base + SetTextEffectOffset)(0, effect);
+    GuestCast<void(u64, s32)>(image_base + SetTextEffectOffset)(0, effect);
 }
 
 void Notice(Coop::DuelNoticeKind kind, const std::string& member = {}, u32 team = 0) {

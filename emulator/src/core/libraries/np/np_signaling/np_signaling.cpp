@@ -163,7 +163,7 @@ s32 PS4_SYSV_ABI sceNpSignalingCreateContext(const void* npId, void* callback, v
         }
 
         NpSignalingContext& ctx = g_contexts[ctx_id];
-        ctx.callback = reinterpret_cast<OrbisNpSignalingHandler>(callback);
+        ctx.callback = Core::GuestCast<OrbisNpSignalingHandler>(callback);
         ctx.callback_arg = callbackArg;
         ctx.active = true;
         ctx.owner_npid = owner_npid;
@@ -218,7 +218,7 @@ s32 PS4_SYSV_ABI sceNpSignalingCreateContextA(s32 userId, void* callback, void* 
         }
 
         NpSignalingContext& ctx = g_contexts[ctx_id];
-        ctx.callback = reinterpret_cast<OrbisNpSignalingHandler>(callback);
+        ctx.callback = Core::GuestCast<OrbisNpSignalingHandler>(callback);
         ctx.callback_arg = callbackArg;
         ctx.active = true;
         ctx.owner_npid = owner_npid;

@@ -5,11 +5,12 @@
 
 #include <mutex>
 #include "common/types.h"
+#include "core/guest_call.h"
 
 namespace Libraries::NetCtl {
 
-using OrbisNetCtlCallback = PS4_SYSV_ABI void (*)(int eventType, void* arg);
-using OrbisNetCtlCallbackForNpToolkit = PS4_SYSV_ABI void (*)(int eventType, void* arg);
+using OrbisNetCtlCallback = Core::GuestFn<void(int eventType, void* arg)>;
+using OrbisNetCtlCallbackForNpToolkit = Core::GuestFn<void(int eventType, void* arg)>;
 
 struct NetCtlCallback {
     OrbisNetCtlCallback func;

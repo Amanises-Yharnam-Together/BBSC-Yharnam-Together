@@ -59,6 +59,7 @@
 #include "core/debugger.h"
 #include "core/emulator_settings.h"
 #include "core/file_format/psf.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/server_link.h"
 #include "core/libraries/network/sockets.h"
 #include "core/libraries/np/np_handler.h"
@@ -181,8 +182,7 @@ namespace {
 
 void WriteCoopPatches(u64 base, std::string_view feature) {
     for (const CodePatch& patch : CoopPatchesOf(feature)) {
-        std::memcpy(reinterpret_cast<void*>(base + patch.offset), patch.patched.data(),
-                    patch.patched.size());
+        WriteGuestCode(base + patch.offset, patch.patched);
     }
 }
 
@@ -947,6 +947,28 @@ void PS4_SYSV_ABI NoteTitleMenu(u64, const GuestRegisterSnapshot*) {
     TeamBackAtTitle();
 }
 
+// See HeldSummonReload (bloodborne_team.h).
+constexpr u64 SummonReloadStartOffset = 0x01389440;
+constexpr std::array<u8, 8> SummonReloadStartPrologue{0x55, 0x48, 0x89, 0xE5,
+                                                      0x41, 0x57, 0x41, 0x56};
+
+void PS4_SYSV_ABI NoteSummonReloadAsked(u64, const GuestRegisterSnapshot*) {
+    NoteSummonReloadStart();
+}
+
+void InstallSummonReloadRetry(u64 base, u64 image_size) {
+    if (!CoopSitesMatch(base, image_size, "summon reload retry",
+                        "a join may hang for a minute before it starts over")) {
+        return;
+    }
+    if (!InstallCoopHook(reinterpret_cast<void*>(base + SummonReloadStartOffset),
+                         SummonReloadStartPrologue, 0, GuestCodeHook{NoteSummonReloadAsked})) {
+        coop_features.Skipped("summon reload retry", "the hook did not go in");
+        return;
+    }
+    coop_features.On("summon reload retry");
+}
+
 void InstallTeamLobby(u64 base, u64 image_size) {
     if (!TeamModeOn()) {
         return;
@@ -969,6 +991,7 @@ void InstallTeamLobby(u64 base, u64 image_size) {
     if (CoopSitesMatch(base, image_size, "team join", "the team cannot join its host")) {
         team_join_ready = true;
         coop_features.On("team join");
+        InstallSummonReloadRetry(base, image_size);
     }
     // Kaniel 2026-10-15: a cutscene under the team's loading screen is skipped (Options pressed
     // for it while the cutscene player is in its playing step).
@@ -1129,8 +1152,8 @@ void DeliverGamePackets() {
         }
         return;
     }
-    using Fill = u8 PS4_SYSV_ABI (*)(u64 peer, u32 reliable, const u8* bytes, u32 size);
-    const auto fill = reinterpret_cast<Fill>(image_base + MemberQueuesFillOffset);
+    using Fill = GuestFn<u8(u64 peer, u32 reliable, const u8* bytes, u32 size)>;
+    const auto fill = GuestCast<Fill>(image_base + MemberQueuesFillOffset);
     const s64 now_ms = GameLinkNowMs();
     std::deque<InboundGamePacket> waiting;
     std::set<std::string> missing; // a member's packets keep their order: once one waits, all do
@@ -1780,7 +1803,7 @@ void PatchSignTimers(u64 base, u64 image_size) {
     }
     for (const auto& site : SignTimerSites) {
         const auto patched = EncodeSignTimerStore(site.modrm, site.patched_seconds);
-        std::memcpy(reinterpret_cast<void*>(base + site.offset), patched.data(), patched.size());
+        WriteGuestCode(base + site.offset, patched);
     }
     coop_features.On("sign timers");
     LOG_INFO(Debug, "Bloodborne sign timers patched: first post after {} s, re-post every {} s",

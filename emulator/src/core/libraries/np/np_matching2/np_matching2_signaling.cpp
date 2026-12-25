@@ -57,6 +57,8 @@ bool ShouldConnectToPeer(const RoomCache& room, OrbisNpMatching2RoomMemberId sel
     return true;
 }
 
+// From what the server already sent: the reader thread comes here, and it could never take the
+// answer to a question of its own (the connect thread asks, AskForPeerEndpoint).
 bool ResolvePeerEndpoint(const MemberCache& member, PeerInfo& peer) {
     if (peer.addr != 0 && peer.port != 0) {
         return true;
@@ -70,17 +72,10 @@ bool ResolvePeerEndpoint(const MemberCache& member, PeerInfo& peer) {
         return true;
     }
 
-    const std::string online_id(member.np_id.handle.data);
-    u32 resolved_addr = 0;
-    u16 resolved_port = 0;
-    if (!online_id.empty() && RequestSignalingInfos(online_id, &resolved_addr, &resolved_port)) {
-        peer.addr = resolved_addr;
-        peer.port = resolved_port;
-    }
     if (peer.online_id.data[0] == 0) {
         peer.online_id = member.np_id.handle;
     }
-    return peer.addr != 0 && peer.port != 0;
+    return false;
 }
 
 void MarkMatching2PeerActive(ContextObject& ctx, OrbisNpMatching2RoomId room_id,
@@ -131,10 +126,40 @@ bool ConnectMatching2Peer(ContextObject& ctx, OrbisNpMatching2RoomId room_id,
     return true;
 }
 
+struct UnresolvedPeer {
+    OrbisNpMatching2ContextId ctx_id;
+    OrbisNpMatching2RoomId room_id;
+    OrbisNpMatching2RoomMemberId member_id;
+    std::string online_id;
+};
+
+// Asks the server for a member's address, with the rooms unlocked while it waits.
+void AskForPeerEndpoint(const UnresolvedPeer& asked) {
+    u32 addr = 0;
+    u16 port = 0;
+    if (asked.online_id.empty() || !RequestSignalingInfos(asked.online_id, &addr, &port)) {
+        return;
+    }
+    std::scoped_lock rooms{RoomsMutex()};
+    ContextObject* ctx = ContextManager::Instance().Get(asked.ctx_id);
+    if (!ctx || ctx->room_id != asked.room_id) {
+        return;
+    }
+    const auto peer = ctx->peers.find(asked.member_id);
+    if (peer == ctx->peers.end() || asked.online_id != peer->second.online_id.data) {
+        return; // it left meanwhile
+    }
+    peer->second.addr = addr;
+    peer->second.port = port;
+    ConnectMatching2Peer(*ctx, asked.room_id, asked.member_id);
+}
+
 void Matching2ConnectThreadMain() {
     while (!g_matching2_stop.load(std::memory_order_relaxed)) {
         const auto now = std::chrono::steady_clock::now();
         std::vector<RoomPeerAddress> active;
+        std::vector<UnresolvedPeer> unresolved;
+        std::unique_lock rooms{RoomsMutex()};
         for (u32 id = 1; id <= ContextManager::kMaxContexts; ++id) {
             ContextObject* ctx =
                 ContextManager::Instance().Get(static_cast<OrbisNpMatching2ContextId>(id));
@@ -160,9 +185,17 @@ void Matching2ConnectThreadMain() {
                 }
                 if (now - peer.last_send >= kMatching2ConnectRetry) {
                     peer.last_send = now;
-                    ConnectMatching2Peer(*ctx, ctx->room_id, member_id);
+                    if (!ConnectMatching2Peer(*ctx, ctx->room_id, member_id) &&
+                        Net::ConnectsPeersWithoutHandshake()) {
+                        unresolved.push_back(
+                            {ctx->ctx_id, ctx->room_id, member_id, peer.online_id.data});
+                    }
                 }
             }
+        }
+        rooms.unlock();
+        for (const auto& peer : unresolved) {
+            AskForPeerEndpoint(peer);
         }
         {
             std::scoped_lock lock{g_active_peers_mutex};
@@ -212,12 +245,12 @@ void StartMatching2PeerConnect(ContextObject& ctx, OrbisNpMatching2RoomId room_i
     if (ConnectMatching2Peer(ctx, room_id, member_id)) {
         return;
     }
-    // Not yet: the connect thread asks again.
+    // Not yet: the connect thread asks the server, at once.
     const auto now = std::chrono::steady_clock::now();
     peer.status = kMatching2ConnPending;
     peer.handshake_started = true;
     peer.first_try = now;
-    peer.last_send = now;
+    peer.last_send = now - kMatching2ConnectRetry;
 }
 
 void StartMatching2SignalingForRoomPeers(ContextObject& ctx, OrbisNpMatching2RoomId room_id) {
@@ -298,6 +331,7 @@ u32 GetRoomPingUs(const ContextObject& ctx, OrbisNpMatching2RoomId roomId) {
 }
 
 void* BuildSignalingGetPingInfoPayload(ContextObject& ctx, OrbisNpMatching2RoomId roomId) {
+    std::scoped_lock rooms{RoomsMutex()};
     CallbackPayload& p =
         ctx.request_payload_override ? *ctx.request_payload_override : ctx.request_payload;
     p.Reset();
@@ -328,6 +362,7 @@ s32 FillMatching2ConnectionInfo(const ContextObject& ctx, OrbisNpMatching2RoomId
         LOG_ERROR(Lib_NpMatching2, "connInfo null");
         return ORBIS_NP_MATCHING2_ERROR_INVALID_ARGUMENT;
     }
+    std::scoped_lock rooms{RoomsMutex()};
 
     const auto room_it = ctx.room_cache.find(roomId);
     if (room_it == ctx.room_cache.end()) {

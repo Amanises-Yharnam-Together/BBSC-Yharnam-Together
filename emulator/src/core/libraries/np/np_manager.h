@@ -6,6 +6,7 @@
 #include <functional>
 
 #include "common/types.h"
+#include "core/guest_call.h"
 #include "core/libraries/np/np_error.h"
 #include "core/libraries/np/np_types.h"
 #include "core/libraries/system/userservice.h"
@@ -32,15 +33,15 @@ enum class OrbisNpReachabilityState {
 };
 
 using OrbisNpStateCallback =
-    PS4_SYSV_ABI void (*)(Libraries::UserService::OrbisUserServiceUserId userId, OrbisNpState state,
-                          OrbisNpId* npId, void* userdata);
-using OrbisNpStateCallbackA = PS4_SYSV_ABI void (*)(
-    Libraries::UserService::OrbisUserServiceUserId userId, OrbisNpState state, void* userdata);
-using OrbisNpStateCallbackForNpToolkit = PS4_SYSV_ABI void (*)(
-    Libraries::UserService::OrbisUserServiceUserId userId, OrbisNpState state, void* userdata);
+    Core::GuestFn<void(Libraries::UserService::OrbisUserServiceUserId userId, OrbisNpState state,
+                       OrbisNpId* npId, void* userdata)>;
+using OrbisNpStateCallbackA = Core::GuestFn<void(
+    Libraries::UserService::OrbisUserServiceUserId userId, OrbisNpState state, void* userdata)>;
+using OrbisNpStateCallbackForNpToolkit = Core::GuestFn<void(
+    Libraries::UserService::OrbisUserServiceUserId userId, OrbisNpState state, void* userdata)>;
 using OrbisNpReachabilityStateCallback =
-    PS4_SYSV_ABI void (*)(Libraries::UserService::OrbisUserServiceUserId userId,
-                          OrbisNpReachabilityState state, void* userdata);
+    Core::GuestFn<void(Libraries::UserService::OrbisUserServiceUserId userId,
+                       OrbisNpReachabilityState state, void* userdata)>;
 
 enum class OrbisNpGamePresenseStatus {
     Offline = 0,

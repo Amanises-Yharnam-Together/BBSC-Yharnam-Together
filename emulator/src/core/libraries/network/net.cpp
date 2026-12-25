@@ -835,8 +835,13 @@ int PS4_SYSV_ABI sceNetEpollWait(OrbisNetId epollid, OrbisNetEpollEvent* events,
         result = epoll_pwait2(epoll->epoll_fd, native_events.data(), maxevents,
                               timeout < 0 ? nullptr : &epoll_timeout, nullptr);
 #else
-        result = epoll_wait(epoll->epoll_fd, native_events.data(), maxevents,
-                            timeout < 0 ? timeout : timeout / 1000);
+#ifdef __APPLE__
+        // Rounded up: a wait under a millisecond would not wait at all, and the caller would spin.
+        const int timeout_ms = timeout < 0 ? timeout : timeout / 1000 + (timeout % 1000 != 0);
+#else
+        const int timeout_ms = timeout < 0 ? timeout : timeout / 1000;
+#endif
+        result = epoll_wait(epoll->epoll_fd, native_events.data(), maxevents, timeout_ms);
 #endif
     }
 

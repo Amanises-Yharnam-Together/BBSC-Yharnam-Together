@@ -53,6 +53,7 @@
 #include "core/debugger.h"
 #include "core/emulator_settings.h"
 #include "core/file_format/psf.h"
+#include "core/guest_call.h"
 #include "core/libraries/network/sockets.h"
 #include "core/libraries/np/np_handler.h"
 #include "core/libraries/np/np_matching2/np_matching2_signaling.h"
@@ -89,11 +90,11 @@ void TurnOffMultiplayerWalls(bool in_session) {
         return;
     }
     last = now;
-    using EntitySwitch = void PS4_SYSV_ABI (*)(u64 unused, s32 entity, bool on);
+    using EntitySwitch = GuestFn<void(u64 unused, s32 entity, bool on)>;
     for (const MultiplayerWall& wall : MultiplayerWalls()) {
-        reinterpret_cast<EntitySwitch>(image_base + SetColiEnableOffset)(0, wall.object, false);
-        reinterpret_cast<EntitySwitch>(image_base + SetDrawEnableOffset)(0, wall.object, false);
-        reinterpret_cast<EntitySwitch>(image_base + InvalidSfxOffset)(0, wall.sfx, true);
+        GuestCast<EntitySwitch>(image_base + SetColiEnableOffset)(0, wall.object, false);
+        GuestCast<EntitySwitch>(image_base + SetDrawEnableOffset)(0, wall.object, false);
+        GuestCast<EntitySwitch>(image_base + InvalidSfxOffset)(0, wall.sfx, true);
     }
 }
 
@@ -553,9 +554,8 @@ namespace {
 
 // The text of message `id` the way the game shows it (MessageLookupOffset), or null.
 const char16_t* GameMessage(u64 repository, u32 category, s32 id) {
-    using Lookup =
-        const char16_t* PS4_SYSV_ABI (*)(u64 repository, u32 version, u32 category, s32 id);
-    return reinterpret_cast<Lookup>(image_base + MessageLookupOffset)(repository, 0, category, id);
+    using Lookup = GuestFn<const char16_t*(u64 repository, u32 version, u32 category, s32 id)>;
+    return GuestCast<Lookup>(image_base + MessageLookupOffset)(repository, 0, category, id);
 }
 
 // See PolishedMessages: writes each replacement over the English text the game holds. Returns
@@ -1143,7 +1143,7 @@ constexpr std::array<u8, 11> AddSoulsPrologue{0x55, 0x48, 0x89, 0xE5, 0x41, 0x56
                                               0x53, 0x48, 0x83, 0xEC, 0x10};
 
 void PS4_SYSV_ABI NoteAddSouls(u64, GuestRegisterSnapshot* registers) {
-    const u64 caller = ReadValue<u64>(registers->rsp, 0);
+    const u64 caller = GuestReturnAddress(ReadValue<u64>(registers->rsp, 0));
     const s32 amount = static_cast<s32>(registers->rsi);
     // The enemy kill reward keeps the dying character in r14 (see QuietKills): a party kill the
     // kill step put down again pays nothing, to this member or the party.
@@ -1189,7 +1189,7 @@ void GiveGuestsFullEchoes(u64 base, u64 image_size) {
         const u64 offset = GuestEchoRateLoads[index];
         const auto patched =
             RetargetRipLoad(GuestEchoRateLoadBytes[index], offset, FullEchoRateOffset);
-        std::memcpy(reinterpret_cast<void*>(base + offset), patched.data(), patched.size());
+        WriteGuestCode(base + offset, patched);
     }
     coop_features.On("full echoes");
     LOG_INFO(Debug, "Bloodborne party guests get full echoes from kills");

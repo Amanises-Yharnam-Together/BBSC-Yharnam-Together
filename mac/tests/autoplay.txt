@@ -1,0 +1,3 @@
+# A script of two steps, only to be read (test_install.cpp).
+wait 1
+hold cross 1
