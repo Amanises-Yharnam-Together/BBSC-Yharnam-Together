@@ -183,6 +183,7 @@ More detail: [docs/BBPORT.md](docs/BBPORT.md) (the port and its co-op wiring),
 | `server/` | shadNet server: accounts, rooms, signaling, and the co-op server (team lobby, team worlds, the relay) | [Wozzardman/shadnet-p2p](https://github.com/Wozzardman/shadnet-p2p) |
 | `backend/` | stand-in for the game's online services | the LocalServer of the Bloodborne PC Online community package |
 | `tools/` | build, local CI, the co-op kits and releases, the test rig (`tools/rig`), RE helpers (`tools/re`) | |
+| `mac/` | the co-op on Apple Silicon: the co-op module, the server, the launcher and the test rig for macOS ([docs/MACOS.md](docs/MACOS.md)) | runs on [bloodborne-mac](https://github.com/bloodborne-native/bloodborne-mac) |
 | `docs/` | design notes and handovers | |
 | `website/` | the project's website ([live](https://bloodborne.seamlesscoop.dev)): landing page, download and docs (Next.js, deploys to Vercel) | |
 
@@ -192,7 +193,7 @@ port and shadPS4 players cannot be in one party.
 
 ## Build from source
 
-Windows only for now. Prerequisites:
+On Windows (for a Mac, see [docs/MACOS.md](docs/MACOS.md)). Prerequisites:
 
 - the port: [MSYS2](https://www.msys2.org) with the CLANG64 packages listed in
   [bbport/packaging/windows/README.md](bbport/packaging/windows/README.md), and a python.org
