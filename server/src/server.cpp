@@ -19,6 +19,9 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#ifdef Q_OS_MACOS
+#define TCP_KEEPIDLE TCP_KEEPALIVE // the same seconds by macOS's name
+#endif
 #endif
 #include "database.h"
 #include "score_db.h"
