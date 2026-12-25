@@ -1,0 +1,46 @@
+YHARNAM TOGETHER FOR MAC (@VERSION@): CREDITS AND LICENSES
+==========================================================
+
+This is an UNOFFICIAL Mac build. Neither the Yharnam Together project (BBSC) nor bloodborne-mac made
+it: please do not send them its problems. It is not affiliated with Sony Interactive Entertainment or
+FromSoftware. No game files are included; you need your own copy of the game.
+
+The app as a whole is free software under the GNU General Public License, version 3 or later
+(GPL-3.0-or-later.txt). Its parts keep their own licenses and authors:
+
+  Yharnam Together: Bloodborne Seamless Co-op (BBSC), GPL-2.0-or-later
+      The seamless co-op (Contents/Frameworks/libbbcoop.dylib), the co-op server
+      (Contents/Resources/coop) and this app's own code.
+      Made together by Yharnam Together (Kaniel), AMANISES (CLS_AMG) and Supermedo.
+      https://github.com/Amanises-Yharnam-Together/BBSC-Yharnam-Together
+      Everyone it thanks: "Yharnam Together (Windows release) CREDITS.txt". That file is about the
+      Windows release: its DLSS, XeSS, ReShade, PkgTool and launcher are not in this app.
+
+  bloodborne-mac, GPL-3.0-or-later
+      The native Mac runtime that runs the game (Contents/MacOS/bb-probe, Contents/Frameworks,
+      Contents/Resources/game).
+      https://github.com/bloodborne-native/bloodborne-mac (docs/CREDITS.md names everyone)
+
+  bbport (Bloodborne PC) by deadinside28, GPL-2.0-or-later
+      The native port that both come from. https://github.com/deadinside28/bloodborne_pc
+
+  shadPS4, GPL-2.0-or-later
+      The renderer, the shader recompiler, the network and NP libraries.
+      https://github.com/shadps4-emu/shadPS4
+
+  shadp2p and shadnet-p2p by Wozzardman and the shadNet team, GPL-2.0-or-later
+      The peer-to-peer play and the server this co-op started from.
+      https://github.com/Wozzardman/shadp2p  https://github.com/Wozzardman/shadnet-p2p
+
+  bbhost by droogie, GPL-3.0-or-later
+      In the runtime's online module. https://github.com/droogie/bbhost
+
+  The community patches for 1.09 by Kyo, Lance McDonald, auser1337, illusion, emoose and others.
+
+Libraries: MoltenVK and the Vulkan loader (Apache-2.0), SDL3 (zlib), FFmpeg (LGPL-2.1-or-later),
+Python (PSF license, Contents/Resources/python), GNU bash (GPL-3.0-or-later, Contents/MacOS/bash), bbcpu
+(MPL-2.0), Qt 6 (LGPL-3.0) and the libraries in "co-op server", each with its license there; those built
+into the co-op module are in "shadPS4 and the co-op module". The texts of the runtime's are in "the
+runtime's libraries".
+
+SOURCE.txt names the exact source of this build.
