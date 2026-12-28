@@ -12,9 +12,14 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include <fstream>
-#include <sstream>
-#include <string>
+#include <cerrno>
+#include <fcntl.h>
+#include <linux/fs.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/types.h>
+#include <thread>
+#include <unistd.h>
 #endif
 #include "bbcoop/bbcoop_internal.h"
 #include "core/memory.h"
@@ -84,34 +89,174 @@ bool HostRegion(uintptr_t address, Region& found) {
     return true;
 }
 #else
-// /proc/self/maps, read again when an address is not in it or it is older than a moment: the
-// co-op code asks about stack words in bursts (a call chain), one region after another.
-bool HostRegion(uintptr_t address, Region& found) {
-    using Clock = std::chrono::steady_clock;
-    static std::mutex mutex;
-    static std::vector<Region> regions;
-    static Clock::time_point read_at;
-    std::scoped_lock lock{mutex};
-    const auto now = Clock::now();
-    if (now - read_at < std::chrono::milliseconds{250} && FindIn(regions, address, found)) {
-        return true;
+// What the kernel says of one address, as VirtualQuery does on Windows: exact, and it costs about
+// a microsecond however many mappings there are (Linux 6.11's PROCMAP_QUERY).
+enum class Asked { Mapped, NotMapped, Unsupported };
+
+Asked AskKernel(uintptr_t address, Region& found) {
+#ifdef PROCMAP_QUERY
+    static const int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return Asked::Unsupported;
     }
-    regions.clear();
-    read_at = now;
-    std::ifstream maps{"/proc/self/maps"};
-    for (std::string line; std::getline(maps, line);) {
+    procmap_query query{};
+    query.size = sizeof(query);
+    query.query_addr = address;
+    int result{};
+    do {
+        result = ioctl(fd, PROCMAP_QUERY, &query);
+    } while (result != 0 && errno == EINTR);
+    if (result != 0) {
+        return errno == ENOENT ? Asked::NotMapped : Asked::Unsupported;
+    }
+    found = {static_cast<uintptr_t>(query.vma_start), static_cast<uintptr_t>(query.vma_end),
+             ((query.vma_flags & PROCMAP_QUERY_VMA_READABLE) ? Read : 0) |
+                 ((query.vma_flags & PROCMAP_QUERY_VMA_WRITABLE) ? Write : 0) |
+                 ((query.vma_flags & PROCMAP_QUERY_VMA_EXECUTABLE) ? Execute : 0)};
+    return Asked::Mapped;
+#else
+    return Asked::Unsupported;
+#endif
+}
+
+// Older kernels: /proc/self/maps, kept as a snapshot. Reading it costs tens of milliseconds in
+// this process (thousands of mappings), and the co-op code asks from the game's main thread, so
+// mincore() first says whether the page is mapped at all, and an old snapshot is read again on a
+// worker thread.
+std::vector<Region> ReadHostRegions() {
+    std::vector<Region> regions;
+    const int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return regions;
+    }
+    std::vector<char> text;
+    size_t used = 0;
+    for (;;) {
+        if (text.size() - used < (64u << 10)) {
+            text.resize(text.size() + (1u << 20));
+        }
+        const ssize_t got = read(fd, text.data() + used, text.size() - used);
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        if (got <= 0) {
+            break;
+        }
+        used += static_cast<size_t>(got);
+    }
+    close(fd);
+    const char* at = text.data();
+    const char* const stop = at + used;
+    const auto hex = [&](uintptr_t& value) {
+        const char* const from = at;
+        value = 0;
+        for (; at < stop; ++at) {
+            const char c = *at;
+            unsigned digit;
+            if (c >= '0' && c <= '9') {
+                digit = static_cast<unsigned>(c - '0');
+            } else if (c >= 'a' && c <= 'f') {
+                digit = static_cast<unsigned>(c - 'a') + 10;
+            } else {
+                break;
+            }
+            value = (value << 4) | digit;
+        }
+        return at != from;
+    };
+    while (at < stop) {
+        // "start-end perms ..."
         uintptr_t start{}, end{};
-        char dash{};
-        std::string perms;
-        std::istringstream fields{line};
-        fields >> std::hex >> start >> dash >> end >> perms;
-        if (perms.size() >= 3) {
+        if (hex(start) && at < stop && *at == '-' && (++at, hex(end)) && stop - at >= 4 &&
+            *at == ' ') {
             regions.push_back({start, end,
-                               (perms[0] == 'r' ? Read : 0) | (perms[1] == 'w' ? Write : 0) |
-                                   (perms[2] == 'x' ? Execute : 0)});
+                               (at[1] == 'r' ? Read : 0) | (at[2] == 'w' ? Write : 0) |
+                                   (at[3] == 'x' ? Execute : 0)});
+        }
+        while (at < stop && *at != '\n') {
+            ++at;
+        }
+        if (at < stop) {
+            ++at;
         }
     }
-    return FindIn(regions, address, found) && found.prot != 0;
+    return regions;
+}
+
+bool HostPageMapped(uintptr_t address) {
+    static const uintptr_t page = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
+    unsigned char in_core{};
+    return mincore(reinterpret_cast<void*>(address & ~(page - 1)), 1, &in_core) == 0;
+}
+
+bool SnapshotRegion(uintptr_t address, Region& found) {
+    using Clock = std::chrono::steady_clock;
+    // Never destroyed: the worker thread may still run as the process ends.
+    static std::mutex& mutex = *new std::mutex;
+    static std::vector<Region>& regions = *new std::vector<Region>; // sorted by start
+    static Clock::time_point read_at;
+    static bool refreshing = false;
+    static uintptr_t missed_page = 0;
+    static Clock::time_point missed_at;
+    constexpr auto RefreshAfter = std::chrono::seconds{2};
+    constexpr auto MissedFor = std::chrono::seconds{1};
+    const auto find = [&] {
+        auto next = std::upper_bound(
+            regions.begin(), regions.end(), address,
+            [](uintptr_t value, const Region& region) { return value < region.start; });
+        if (next == regions.begin() || address >= (--next)->end) {
+            return false;
+        }
+        found = *next;
+        return true;
+    };
+    if (!HostPageMapped(address)) {
+        return false;
+    }
+    std::unique_lock lock{mutex};
+    const auto now = Clock::now();
+    if (find()) {
+        if (now - read_at >= RefreshAfter && !refreshing) {
+            refreshing = true;
+            std::thread{[] {
+                auto fresh = ReadHostRegions();
+                std::scoped_lock update{mutex};
+                if (!fresh.empty()) {
+                    regions = std::move(fresh);
+                    read_at = Clock::now();
+                }
+                refreshing = false;
+            }}.detach();
+        }
+        return found.prot != 0;
+    }
+    const uintptr_t page = address >> 12;
+    if (page == missed_page && now - missed_at < MissedFor) {
+        return false;
+    }
+    auto fresh = ReadHostRegions();
+    if (!fresh.empty()) {
+        regions = std::move(fresh);
+        read_at = Clock::now();
+    }
+    if (find()) {
+        return found.prot != 0;
+    }
+    missed_page = page;
+    missed_at = Clock::now();
+    return false;
+}
+
+bool HostRegion(uintptr_t address, Region& found) {
+    switch (AskKernel(address, found)) {
+    case Asked::Mapped:
+        return found.prot != 0;
+    case Asked::NotMapped:
+        return false;
+    case Asked::Unsupported:
+        break;
+    }
+    return SnapshotRegion(address, found);
 }
 #endif
 
