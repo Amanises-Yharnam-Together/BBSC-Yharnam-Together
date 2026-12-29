@@ -21,7 +21,7 @@ import sys
 PORT = Path(__file__).resolve().parent
 EXE = '.exe' if sys.platform == 'win32' else ''  # Linux: out/bb-probe, out/bb-gpu-capabilities
 # Direct memory (BB_DMEM_MB, MiB) of a render size above 1080p, where patches.py also enlarges the
-# graphics heap ("Increased Graphics Heap Sizes").
+# graphics heap ("Increased Graphics Heap Sizes"); in co-op at every size (coop_texture_heaps).
 FULL_HD_PIXELS = 1920 * 1080
 HIGH_RESOLUTION_DMEM_MB = '9152'
 
@@ -476,7 +476,7 @@ def main():
         # Patches exist for game version 01.09 only (patches.py applies none to others): other
         # versions keep the game's 30 FPS timing and change resolutions live.
         sys.path.insert(0, str(PORT / 'scripts'))
-        from patches import PATCH_GROUPS, game_app_version, game_is_patched, group_list, matching_groups
+        from patches import PATCH_GROUPS, coop_texture_heaps, game_app_version, game_is_patched, group_list, matching_groups
         version = game_app_version(game)
         patched = game_is_patched(version, env)
         if not patched:
@@ -556,9 +556,14 @@ def main():
         # BB_DMEM_MB (the rig's 5056), or the game stops at start (exit 139, or a write to 0 at guest
         # 0x443025). A game without the patches keeps its memory.
         pixels = render_pixels(env.get('BB_RENDER_RES'))
-        if patched and pixels > FULL_HD_PIXELS and memory_mb(env.get('BB_DMEM_MB')) < int(HIGH_RESOLUTION_DMEM_MB):
+        # In co-op it does so at every size.
+        larger_heaps = pixels > FULL_HD_PIXELS or coop_texture_heaps(env)
+        if patched and larger_heaps and memory_mb(env.get('BB_DMEM_MB')) < int(HIGH_RESOLUTION_DMEM_MB):
             env['BB_DMEM_MB'] = HIGH_RESOLUTION_DMEM_MB
-            if not scaled:
+            if not scaled and pixels <= FULL_HD_PIXELS:
+                print(f'Co-op: larger texture heaps, direct memory {env["BB_DMEM_MB"]} MiB '
+                      '(BB_COOP_TEXTURE_HEAPS=0: the game\'s sizes)')
+            elif not scaled:
                 print(f'Render {env["BB_RENDER_RES"]}: direct memory {env["BB_DMEM_MB"]} MiB')
         if scaled:
             print(f'Output {scaled_output}: scene {scaled_render}, direct memory {env["BB_DMEM_MB"]} MiB '

@@ -482,6 +482,18 @@ def eboot_bytes(elf, start, end):
 # Recompute the fingerprints with --print-fingerprint (after a run of CUSA03173 v01.09) when the
 # patches change; test_patches.py checks them against BLOODBORNE_EBOOT.
 HEAP_PATCH='Increased Graphics Heap Sizes'
+
+
+# Co-op needs the larger graphics heaps at 1080p too. The game keeps its textures in two of them
+# (2287 MiB for data of 1 MiB and more, 886 MiB for the rest), and on a trip the new map's textures
+# come before the old map's go: with two players Cathedral Ward -> Hunter's Dream took 3192 MiB at
+# its peak, 19 MiB more than both hold. What did not fit was left without a texture for good (the
+# other player's gloves, boots and weapons), and its draws showed whatever another draw had bound.
+# The direct memory has to follow (run.py, run.sh). BB_COOP_TEXTURE_HEAPS=0 keeps the game's sizes.
+def coop_texture_heaps(env=os.environ):
+    return env.get('SHADPS4_BLOODBORNE_SEAMLESS_COOP')=='1' and env.get('BB_COOP_TEXTURE_HEAPS','1')!='0'
+
+
 SHARES_FPS_CODE={'Enemy Control','Restore Debug Camera'}
 PATCH_GROUPS={
     'fps':sorted({n for names in FPS_PRESETS.values() for n in names}|SHARES_FPS_CODE),
@@ -869,6 +881,8 @@ def main():
             names.append(GX_COMMAND_HEAP)
         if game_crash_fixes():
             names+=[name for name in GAME_CRASH_FIXES if name not in names]
+    if 'resolution' in groups and coop_texture_heaps() and HEAP_PATCH not in names:
+        names.append(HEAP_PATCH)
     names=validate_patch_requirements(names,a.game_dir)
     segments=eboot_segments((a.out/'eboot.elf').read_bytes())
     named=compile_named(a.xml,names,a.app_version,segments)
@@ -880,7 +894,7 @@ def main():
     if size:
         named+=[(RESOLUTION_TEMPLATE,offset,data)
                 for offset,data in resolution_writes(a.xml,size,a.app_version,segments,ui)]
-        if size[0]*size[1]>OUTPUT_SIZE[0]*OUTPUT_SIZE[1]:
+        if size[0]*size[1]>OUTPUT_SIZE[0]*OUTPUT_SIZE[1] and HEAP_PATCH not in names:
             named+=compile_named(a.xml,[HEAP_PATCH],a.app_version,segments)
             names.append(HEAP_PATCH)
         print(f'Patches: scene {size[0]}x{size[1]}; UI {ui[0]}x{ui[1]}')

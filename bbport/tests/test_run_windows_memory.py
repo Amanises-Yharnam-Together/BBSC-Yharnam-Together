@@ -26,6 +26,9 @@ def game_app_version(game):
 def game_is_patched(version, env=os.environ):
     return version in (None, "01.09") or bool(env.get("BB_FORCE_PATCHES"))
 
+def coop_texture_heaps(env=os.environ):
+    return env.get("SHADPS4_BLOODBORNE_SEAMLESS_COOP") == "1" and env.get("BB_COOP_TEXTURE_HEAPS", "1") != "0"
+
 PATCH_GROUPS = {"fps": [], "resolution": [], "effects": [], "fixes": []}
 
 def group_list(groups):
@@ -67,7 +70,7 @@ class ResolutionMemoryTests(unittest.TestCase):
             for name in ('prepare', 'link_libc', 'link_modules', 'content_profile'):
                 (scripts / f'{name}.py').write_text('pass\n')
             (scripts / 'patches.py').write_text(PATCHES)
-            env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('BB_', 'STUB_'))}
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith(('BB_', 'STUB_', 'SHADPS4_'))}
             env.update(BB_GAME_DIR=str(root), BB_DATA_DIR=str(root), BB_PROBE=str(root / 'bb-probe.exe'), **extra)
             if resolution is not None:
                 env['BB_RENDER_RES'] = resolution
@@ -119,6 +122,18 @@ class ResolutionMemoryTests(unittest.TestCase):
         self.assertEqual((env['BB_RENDER_RES'], env['BB_OUTPUT_RES'], env['BB_DMEM_MB']),
                          ('2560x1440', '3840x2160', '9152'))
         self.assertEqual(log.count('direct memory'), 1)
+
+    def test_coop_gets_it_at_every_size(self):
+        coop = {'SHADPS4_BLOODBORNE_SEAMLESS_COOP': '1'}
+        for resolution, memory in ((None, None), (None, '5056'), ('1920x1080', None), ('1280x720', '5056')):
+            with self.subTest(resolution=resolution, memory=memory):
+                env, log = self.environment_at_patch_compilation(resolution, memory, **coop)
+                self.assertEqual(env['BB_DMEM_MB'], '9152')
+                self.assertEqual(log.count('direct memory'), 1)
+                self.assertIn('Co-op: larger texture heaps, direct memory 9152 MiB', log)
+        self.assertEqual(self.memory(None, '12000', **coop), '12000')
+        self.assertIsNone(self.memory(None, BB_COOP_TEXTURE_HEAPS='0', **coop))
+        self.assertIsNone(self.memory(None, STUB_VERSION='01.00', **coop))
 
     def test_a_game_without_the_patches_keeps_its_memory(self):
         self.assertIsNone(self.memory('3840x2160', STUB_VERSION='01.00'))

@@ -148,6 +148,12 @@ if (( 10#$dmem < 9152 )) && [[ ${BB_RENDER_RES:-} =~ ^[[:space:]]*([0-9]+)[[:spa
         (( 10#${BASH_REMATCH[1]} * 10#${BASH_REMATCH[2]} > 1920 * 1080 )) && game_is_patched; then
     export BB_DMEM_MB=9152
     echo "Render ${BB_RENDER_RES}: direct memory ${BB_DMEM_MB} MiB"
+    dmem=9152
+fi
+# In co-op patches.py grows it at every size (coop_texture_heaps).
+if (( 10#$dmem < 9152 )) && [[ ${SHADPS4_BLOODBORNE_SEAMLESS_COOP:-} == 1 && ${BB_COOP_TEXTURE_HEAPS:-1} != 0 ]] && game_is_patched; then
+    export BB_DMEM_MB=9152
+    echo "Co-op: larger texture heaps, direct memory ${BB_DMEM_MB} MiB (BB_COOP_TEXTURE_HEAPS=0: the game's sizes)"
 fi
 "$PYTHON" scripts/patches.py --out "$out" --fps "$fps" --extra "${BB_PATCHES:-}" --settings "$BB_CONFIG" --game-dir "$game" --render-res "${BB_RENDER_RES:-}" --output-res "${BB_OUTPUT_RES:-}" \
     --patches-dir "${BB_PATCHES_DIR:-$data/patches}" --patches-config "${BB_PATCHES_CONFIG:-$data/patches.json}"
