@@ -324,6 +324,13 @@ struct PageManager::Impl {
     virtual void Protect(VAddr address, size_t size, Core::MemoryPermission perms) = 0;
 
     static bool GuestFaultSignalHandler(void* context, void* fault_address) {
+#ifndef _WIN32
+        // bbport: a jump into data is a crash, not an access to serve: taken for a read of memory the
+        // GPU can reach, it was "handled" and run again forever (a freeze with no crash report).
+        if (Common::IsExecuteError(context)) {
+            return false;
+        }
+#endif
         const auto addr = reinterpret_cast<VAddr>(fault_address);
         NoteFaultSite(context, addr);
         // As upstream: an access near the end of a page stays within that page.
