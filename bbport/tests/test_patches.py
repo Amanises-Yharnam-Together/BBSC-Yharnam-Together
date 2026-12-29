@@ -1,6 +1,8 @@
 from paths import ROOT
 import os
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -641,6 +643,45 @@ class GameCrashFixTests(unittest.TestCase):
                          [(0x02196b26, (864).to_bytes(4, 'little')),
                           (0x01BBCB33, bytes.fromhex('EB0B4885C07406488B08EB1D90')),
                           (0x01BBCB59, bytes.fromhex('EBDA90'))])
+
+
+class CoopTextureHeapsTests(unittest.TestCase):
+    """Co-op grows the two texture heaps at 1080p too; run.py and run.sh ask the same function."""
+    COOP = {'SHADPS4_BLOODBORNE_SEAMLESS_COOP': '1'}
+    WRITES = [(0x04b36dda, bytes.fromhex('00f7')), (0x04b36de2, bytes.fromhex('00a0'))]
+
+    def test_only_in_coop_and_unless_turned_off(self):
+        self.assertTrue(patches.coop_texture_heaps(self.COOP))
+        self.assertFalse(patches.coop_texture_heaps({}))
+        self.assertFalse(patches.coop_texture_heaps({**self.COOP, 'BB_COOP_TEXTURE_HEAPS': '0'}))
+
+    def written(self, *args, **extra):
+        """How often each heap size is written, by the script as run.py runs it."""
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            header = bytearray(64)
+            header[0:7] = b'\x7fELF\x02\x01\x01'
+            struct.pack_into('<Q', header, 0x20, 64)
+            struct.pack_into('<HH', header, 0x36, 56, 1)
+            (out / 'eboot.elf').write_bytes(bytes(header) + struct.pack(
+                '<IIQQQQQQ', 1, 5, 0, 0, 0, 0x6000000, 0x6000000, 0x1000))
+            env = {k: v for k, v in os.environ.items() if not k.startswith(('BB_', 'SHADPS4_'))}
+            # BB_FORCE_PATCHES: the test's ELF has none of the game's code.
+            env.update(BB_FORCE_PATCHES='1', **extra)
+            run = subprocess.run([sys.executable, str(ROOT / 'scripts/patches.py'), '--out', str(out), '--fps', '30',
+                                  '--settings', str(out / 'none.ini'), '--game-dir', str(out), '--xml', str(XML), *args],
+                                 env=env, capture_output=True, text=True, encoding='utf-8')
+            self.assertEqual(run.returncode, 0, run.stderr)
+            blob = (out / 'patches.bin').read_bytes()
+        return [blob.count(struct.pack('<QQ', address - EBOOT_BASE, len(data)) + data) for address, data in self.WRITES]
+
+    def test_written_once_in_coop_at_any_size(self):
+        self.assertEqual(self.written(), [0, 0])
+        self.assertEqual(self.written(**self.COOP), [1, 1])
+        self.assertEqual(self.written(**self.COOP, BB_COOP_TEXTURE_HEAPS='0'), [0, 0])
+        self.assertEqual(self.written('--render-res', '3840x2160'), [1, 1])
+        self.assertEqual(self.written('--render-res', '3840x2160', **self.COOP), [1, 1])
+        self.assertEqual(self.written('--extra', patches.HEAP_PATCH, **self.COOP), [1, 1])
 
 
 class SkipNetworkChoiceTests(unittest.TestCase):
